@@ -1,0 +1,472 @@
+{
+  "entities": {
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Publicly visible profile for a DriveDeck user within shared groups.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Private PII record isolated to the owning user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 320
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "UserPasskey": {
+      "title": "UserPasskey",
+      "description": "WebAuthn passkey public credential owned strictly by a verified user.",
+      "type": "object",
+      "properties": {
+        "credentialId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "publicKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "counter": {
+          "type": "integer"
+        },
+        "deviceType": {
+          "type": "string",
+          "enum": ["singleDevice", "multiDevice"],
+          "maxLength": 24
+        },
+        "backedUp": {
+          "type": "boolean"
+        },
+        "transports": {
+          "type": "array",
+          "description": "Optional authenticator transport hints (max 10)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastUsedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "credentialId",
+        "uid",
+        "label",
+        "publicKey",
+        "counter",
+        "deviceType",
+        "backedUp",
+        "transports",
+        "createdAt",
+        "lastUsedAt"
+      ]
+    },
+    "UserMembership": {
+      "title": "UserMembership",
+      "description": "User-scoped index entry for fast group dropdown listing.",
+      "type": "object",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "member"],
+          "maxLength": 16
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["groupId", "groupName", "role", "joinedAt", "updatedAt"]
+    },
+    "Group": {
+      "title": "Group",
+      "description": "A shared car-hunting group.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "inviteCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "inviteCode", "createdBy", "createdAt", "updatedAt"]
+    },
+    "InviteCode": {
+      "title": "InviteCode",
+      "description": "Lookup document mapping an invite code or QR payload to a group.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "groupId", "groupName", "createdBy", "active", "createdAt"]
+    },
+    "GroupMember": {
+      "title": "GroupMember",
+      "description": "Membership and RBAC role record inside a group.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "member"],
+          "maxLength": 16
+        },
+        "inviteCodeUsed": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "joinedAt", "updatedAt"]
+    },
+    "CarListing": {
+      "title": "CarListing",
+      "description": "Scraped car advertisement saved in a group.",
+      "type": "object",
+      "properties": {
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "make": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "year": {
+          "type": "integer"
+        },
+        "price": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12
+        },
+        "engineType": {
+          "type": "string",
+          "enum": ["Petrol", "Diesel", "Hybrid", "Plug-in Hybrid", "Electric", "Other"],
+          "maxLength": 32
+        },
+        "transmission": {
+          "type": "string",
+          "enum": ["Automatic", "Manual"],
+          "maxLength": 24
+        },
+        "mileageKm": {
+          "type": "integer"
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "fuelConsumption": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 5000
+        },
+        "images": {
+          "type": "array",
+          "description": "List of car image URLs or safe local image paths (max 20)."
+        },
+        "categorizedFeatures": {
+          "type": "array",
+          "description": "Categorized feature groups with category name and items (max 15)."
+        },
+        "sourceUrl": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "addedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "addedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "voteScore": {
+          "type": "integer"
+        },
+        "wantCount": {
+          "type": "integer"
+        },
+        "likeCount": {
+          "type": "integer"
+        },
+        "passCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "groupId",
+        "title",
+        "make",
+        "model",
+        "year",
+        "price",
+        "currency",
+        "engineType",
+        "transmission",
+        "mileageKm",
+        "color",
+        "fuelConsumption",
+        "description",
+        "images",
+        "categorizedFeatures",
+        "sourceUrl",
+        "addedBy",
+        "addedByName",
+        "voteScore",
+        "wantCount",
+        "likeCount",
+        "passCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ListingVote": {
+      "title": "ListingVote",
+      "description": "A group member's swipe/star vote on a car listing.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "listingId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "decision": {
+          "type": "string",
+          "enum": ["pass", "like", "want"],
+          "maxLength": 16
+        },
+        "weight": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "listingId", "groupId", "decision", "weight", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublic" },
+      "description": "Public user profile document."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Private PII document isolated to owner or app admin."
+    },
+    "/users/{userId}/memberships/{groupId}": {
+      "schema": { "$ref": "#/entities/UserMembership" },
+      "description": "Per-user group membership index."
+    },
+    "/users/{userId}/passkeys/{credentialId}": {
+      "schema": { "$ref": "#/entities/UserPasskey" },
+      "description": "Single WebAuthn passkey public credential (singleton doc 'primary') owned strictly by the user."
+    },
+    "/groups/{groupId}": {
+      "schema": { "$ref": "#/entities/Group" },
+      "description": "Group metadata document."
+    },
+    "/invites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/InviteCode" },
+      "description": "Invite code lookup document for joining via link or QR."
+    },
+    "/groups/{groupId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/GroupMember" },
+      "description": "Group members and admin role assignments."
+    },
+    "/groups/{groupId}/listings/{listingId}": {
+      "schema": { "$ref": "#/entities/CarListing" },
+      "description": "Car listings added to the group."
+    },
+    "/groups/{groupId}/votes/{voteId}": {
+      "schema": { "$ref": "#/entities/ListingVote" },
+      "description": "Group member votes keyed as {listingId}_{uid}."
+    }
+  }
+}
