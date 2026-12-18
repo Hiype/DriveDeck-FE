@@ -1,0 +1,6 @@
+# Used by the optional "tls" profile in docker-compose.prod.yml.
+# Set DRIVEDECK_DOMAIN in .env.prod (e.g. drivedeck.example.com) for automatic Let's Encrypt HTTPS.
+{$DRIVEDECK_DOMAIN:localhost} {
+	encode gzip zstd
+	reverse_proxy app:{$DRIVEDECK_PORT:3000}
+}

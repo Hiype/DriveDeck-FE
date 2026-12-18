@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import crypto from 'crypto';
 import fs from 'fs';
 import express from 'express';
@@ -8,7 +8,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import * as cheerio from 'cheerio';
 import { GoogleGenAI } from '@google/genai';
-import { getApp, getApps, initializeApp } from 'firebase-admin/app';
+import { cert, getApp, getApps, initializeApp, type ServiceAccount } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import {
   generateAuthenticationOptions,
@@ -22,12 +22,22 @@ import type {
   RegistrationResponseJSON,
 } from '@simplewebauthn/server';
 
+if (process.env.ENV_FILE) {
+  dotenv.config({ path: process.env.ENV_FILE });
+} else {
+  dotenv.config();
+}
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 const firebaseProjectId = (() => {
+  const envProjectId = (process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || '').trim();
+  if (envProjectId && envProjectId !== 'remixed-project-id') {
+    return envProjectId;
+  }
   try {
     const raw = fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8');
     const parsed = JSON.parse(raw) as { projectId?: string };
@@ -40,11 +50,29 @@ const firebaseProjectId = (() => {
   return '';
 })();
 
-const adminApp = firebaseProjectId
-  ? getApps().length > 0
-    ? getApp()
-    : initializeApp({ projectId: firebaseProjectId })
-  : null;
+function parseServiceAccount(): ServiceAccount | null {
+  const raw = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
+  if (!raw) return null;
+  try {
+    const decoded = raw.startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8');
+    return JSON.parse(decoded) as ServiceAccount;
+  } catch {
+    console.warn('Warning: FIREBASE_SERVICE_ACCOUNT_JSON is set but could not be parsed.');
+    return null;
+  }
+}
+
+const adminApp = (() => {
+  if (getApps().length > 0) return getApp();
+  const serviceAccount = parseServiceAccount();
+  if (serviceAccount) {
+    return initializeApp({
+      credential: cert(serviceAccount),
+      ...(firebaseProjectId ? { projectId: firebaseProjectId } : {}),
+    });
+  }
+  return firebaseProjectId ? initializeApp({ projectId: firebaseProjectId }) : null;
+})();
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -73,7 +101,8 @@ function cleanupExpiredChallenges() {
 
 function resolveWebAuthnContext(req: Request): { rpID: string; expectedOrigins: string[]; expectedTopOrigins: string[] } {
   const rawHost = String(req.get('x-forwarded-host') || req.get('host') || `localhost:${PORT}`).split(',')[0].trim();
-  const hostNoPort = rawHost.split(':')[0].toLowerCase().replace(/[^a-z0-9.-]/g, '') || 'localhost';
+  const inferredHost = rawHost.split(':')[0].toLowerCase().replace(/[^a-z0-9.-]/g, '') || 'localhost';
+  const rpID = (process.env.WEBAUTHN_RP_ID || '').trim().toLowerCase() || inferredHost;
   const protoHeader = String(req.get('x-forwarded-proto') || req.protocol || 'http').split(',')[0].trim().toLowerCase();
   const proto = protoHeader === 'https' ? 'https' : 'http';
 
@@ -86,9 +115,21 @@ function resolveWebAuthnContext(req: Request): { rpID: string; expectedOrigins: 
       // Ignore malformed APP_URL
     }
   }
+  if (process.env.WEBAUTHN_ORIGINS) {
+    for (const candidate of process.env.WEBAUTHN_ORIGINS.split(',')) {
+      const trimmed = candidate.trim();
+      if (trimmed) {
+        try {
+          origins.add(new URL(trimmed).origin);
+        } catch {
+          // Ignore malformed WEBAUTHN_ORIGINS entry
+        }
+      }
+    }
+  }
 
   return {
-    rpID: hostNoPort,
+    rpID,
     expectedOrigins: Array.from(origins),
     expectedTopOrigins: ['https://aistudio.google.com', ...Array.from(origins)],
   };
@@ -391,10 +432,16 @@ function parseJsonSafe(text?: string): Record<string, unknown> | null {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '16mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true });
+    res.json({
+      ok: true,
+      env: process.env.NODE_ENV || 'development',
+      firebaseConfigured: Boolean(firebaseProjectId),
+      geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    });
   });
 
   app.post('/api/passkeys/register/options', async (req: Request, res: Response) => {
@@ -837,13 +884,16 @@ async function startServer() {
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
+    app.all('/api/*', (_req: Request, res: Response) => {
+      res.status(404).json({ error: 'API endpoint not found.' });
+    });
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`DriveDeck server running on http://localhost:${PORT}`);
+    console.log(`DriveDeck server running on http://0.0.0.0:${PORT} (${process.env.NODE_ENV || 'development'})`);
   });
 }
 
