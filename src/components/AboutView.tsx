@@ -1,4 +1,5 @@
 import React from 'react';
+import Link from 'next/link';
 import { BrandMark } from './BrandMark';
 import { useI18n } from '../i18n';
 
@@ -33,6 +34,23 @@ export const AboutView: React.FC = () => {
             <p className="text-xs sm:text-sm text-[#A1A8B3] leading-relaxed">{item.text}</p>
           </div>
         ))}
+      </div>
+
+      <div className="rounded-2xl bg-[#14171D] border border-white/[0.08] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-0.5">
+          <h2 className="font-[var(--font-display)] text-sm font-semibold text-[#F4F5F7]">
+            Legal, Privacy &amp; Terms
+          </h2>
+          <p className="text-xs text-[#A1A8B3]">
+            Operated by Kristiāns Mūrmanis · Dižozolu iela 9, Rīga, Latvija
+          </p>
+        </div>
+        <Link
+          href="/legal"
+          className="min-h-[38px] px-4 rounded-xl bg-[#0B0D11] hover:bg-[#1B1F27] border border-white/[0.1] text-xs font-semibold text-[#F4F5F7] inline-flex items-center justify-center transition-colors shrink-0"
+        >
+          Read legal notice
+        </Link>
       </div>
     </div>
   );

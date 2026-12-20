@@ -1,3 +1,5 @@
+'use client';
+
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   detectInitialLanguage,
@@ -97,7 +99,14 @@ interface I18nContextValue {
 const I18nContext = createContext<I18nContextValue | null>(null);
 
 export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [lang, setLangState] = useState<LanguageCode>(() => getStoredOrBrowserLanguage());
+  const [lang, setLangState] = useState<LanguageCode>('en');
+
+  useEffect(() => {
+    const detected = getStoredOrBrowserLanguage();
+    if (detected !== 'en') {
+      setLangState(detected);
+    }
+  }, []);
 
   const setLang = useCallback((code: LanguageCode) => {
     setLangState(code);

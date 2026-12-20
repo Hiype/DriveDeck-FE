@@ -42,6 +42,7 @@ export const CarImage: React.FC<CarImageProps> = ({
       className={className}
       loading={eager ? 'eager' : 'lazy'}
       decoding="async"
+      draggable={false}
     />
   );
 };

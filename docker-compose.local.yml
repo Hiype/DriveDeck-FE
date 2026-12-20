@@ -1,28 +1,72 @@
-# Local Docker Compose: live source bind-mount with Vite HMR for active development
+# Local Docker Compose: live source bind-mount with Next.js Fast Refresh + PostgreSQL 17
 services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: drivedeck-postgres-local
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-drivedeck}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-drivedeck_local}
+      POSTGRES_DB: ${POSTGRES_DB:-drivedeck}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - drivedeck_local_pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-drivedeck} -d ${POSTGRES_DB:-drivedeck}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   app:
     build:
       context: .
       target: dev
     container_name: drivedeck-local
+    depends_on:
+      postgres:
+        condition: service_healthy
     env_file:
       - .env.local
     environment:
       NODE_ENV: development
-      DISABLE_HMR: "false"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-drivedeck}:${POSTGRES_PASSWORD:-drivedeck_local}@postgres:5432/${POSTGRES_DB:-drivedeck}
+      WATCHPACK_POLLING: "true"
       CHOKIDAR_USEPOLLING: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
     ports:
-      - "${PORT:-3000}:${PORT:-3000}"
+      - "${APP_BIND_HOST:-127.0.0.1}:${PORT:-3000}:3000"
+    volumes:
+      - .:/app
+      - drivedeck_local_node_modules:/app/node_modules
+      - drivedeck_local_next:/app/.next
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 25s
+      retries: 3
+
+  collector:
+    build:
+      context: .
+      target: collector
+    container_name: drivedeck-collector-local
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env.local
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://${POSTGRES_USER:-drivedeck}:${POSTGRES_PASSWORD:-drivedeck_local}@postgres:5432/${POSTGRES_DB:-drivedeck}
     volumes:
       - .:/app
       - drivedeck_local_node_modules:/app/node_modules
     restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
-      interval: 30s
-      timeout: 5s
-      start_period: 15s
-      retries: 3
 
 volumes:
+  drivedeck_local_pgdata:
   drivedeck_local_node_modules:
+  drivedeck_local_next:

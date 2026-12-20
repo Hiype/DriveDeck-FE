@@ -85,7 +85,7 @@ export const CarDetailModal: React.FC<CarDetailModalProps> = ({
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: '100%', opacity: 0 }}
           transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-          className="relative z-10 w-full sm:max-w-3xl max-h-[92vh] bg-[#14171D] border border-white/[0.1] rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl"
+          className="relative z-10 w-full sm:max-w-3xl max-h-[92dvh] bg-[#14171D] border border-white/[0.1] rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl pb-safe sm:pb-0"
         >
           {/* Photo Header */}
           <div className="relative h-64 sm:h-80 bg-[#0B0D11] shrink-0">
@@ -140,7 +140,7 @@ export const CarDetailModal: React.FC<CarDetailModalProps> = ({
           </div>
 
           {/* Scrollable Body */}
-          <div className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-6">
+          <div className="flex-1 overflow-y-auto overscroll-contain p-5 sm:p-7 space-y-6">
             {images.length > 1 && (
               <div className="flex gap-2 overflow-x-auto pb-1">
                 {images.map((img, i) => (

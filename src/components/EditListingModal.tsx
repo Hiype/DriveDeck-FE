@@ -159,7 +159,7 @@ export const EditListingModal: React.FC<EditListingModalProps> = ({
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: '100%', opacity: 0 }}
           transition={{ type: 'spring', stiffness: 330, damping: 32 }}
-          className="relative z-10 w-full sm:max-w-2xl max-h-[92vh] bg-[#14171D] border border-white/[0.1] rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl"
+          className="relative z-10 w-full sm:max-w-2xl max-h-[92dvh] bg-[#14171D] border border-white/[0.1] rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl pb-safe sm:pb-0"
         >
           <div className="px-5 py-4 border-b border-white/[0.06] flex items-center justify-between">
             <div>
@@ -179,7 +179,7 @@ export const EditListingModal: React.FC<EditListingModalProps> = ({
           <form
             id="edit-listing-form"
             onSubmit={handleSubmit}
-            className="flex-1 overflow-y-auto px-5 py-4 space-y-5"
+            className="flex-1 overflow-y-auto overscroll-contain px-5 py-4 space-y-5"
           >
             {error && (
               <div className="rounded-xl bg-rose-950/60 border border-rose-500/30 p-3.5 flex items-start gap-2.5 text-xs text-rose-200">

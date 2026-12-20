@@ -216,9 +216,13 @@ export function resolveGroupAdminStatus(
 
 export function resolveAllowedAppView(
   requestedView: AppView,
-  isGroupAdmin: boolean
+  isGroupAdmin: boolean,
+  isSiteAdmin = false
 ): AppView {
   if (requestedView === 'listings' && !isGroupAdmin) {
+    return 'swipe';
+  }
+  if (requestedView === 'admin' && !isSiteAdmin) {
     return 'swipe';
   }
   return requestedView;

@@ -12,10 +12,8 @@ import {
   X,
 } from 'lucide-react';
 import { isValidEmail, validateSignUpFields } from '../lib/authUtils';
-import {
-  readPasskeyHint,
-  startConditionalPasskeyAutofill,
-} from '../lib/passkeyClient';
+import { checkEmailHasPasskey } from '../lib/apiClient';
+import { startConditionalPasskeyAutofill } from '../lib/passkeyClient';
 import { useI18n } from '../i18n';
 
 export type AuthModalMode = 'signin' | 'signup' | 'forgot';
@@ -25,10 +23,14 @@ interface AuthModalProps {
   initialMode?: AuthModalMode;
   signingIn: boolean;
   authError: string | null;
+  googleEnabled?: boolean;
+  facebookEnabled?: boolean;
   onClose: () => void;
   onClearError: () => void;
   onGoogleLogin: () => Promise<void>;
   onFacebookLogin: () => Promise<void>;
+  onPasskeySignIn: () => Promise<boolean>;
+  onPasskeyAutofillSuccess: () => Promise<void>;
   onEmailSignIn: (email: string, password: string) => Promise<void>;
   onEmailSignUp: (displayName: string, email: string, password: string) => Promise<void>;
   onSendPasswordReset: (email: string) => Promise<void>;
@@ -39,10 +41,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   initialMode = 'signin',
   signingIn,
   authError,
+  googleEnabled = false,
+  facebookEnabled = false,
   onClose,
   onClearError,
   onGoogleLogin,
   onFacebookLogin,
+  onPasskeySignIn,
+  onPasskeyAutofillSuccess,
   onEmailSignIn,
   onEmailSignUp,
   onSendPasswordReset,
@@ -50,6 +56,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const { t } = useI18n();
   const [mode, setMode] = useState<AuthModalMode>(initialMode);
   const [signInStep, setSignInStep] = useState<'email' | 'password'>('email');
+  const [checkingPasskey, setCheckingPasskey] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -64,6 +71,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (!open) return;
     setMode(initialMode);
     setSignInStep('email');
+    setCheckingPasskey(false);
     setLocalError(null);
     setInfoNotice(null);
     setResetSentTo(null);
@@ -83,16 +91,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   useEffect(() => {
     if (!open || mode !== 'signin' || signInStep !== 'email') return;
-    return startConditionalPasskeyAutofill((assertion) => {
-      const hint = readPasskeyHint();
-      if (hint && (!email.trim() || hint.credentialIds.includes(assertion.id)) && hint.email) {
-        setEmail(hint.email);
-      }
-      setLocalError(null);
-      setInfoNotice(t('completeSignInWithPassword'));
-      setSignInStep('password');
+    return startConditionalPasskeyAutofill(() => {
+      void onPasskeyAutofillSuccess();
     });
-  }, [open, mode, signInStep, email, t]);
+  }, [open, mode, signInStep, onPasskeyAutofillSuccess]);
 
   useEffect(() => {
     if (open && mode === 'signin' && signInStep === 'password') {
@@ -114,7 +116,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     onClearError();
   };
 
-  const handleSignInEmailStep = (e: React.FormEvent) => {
+  const handleSignInEmailStep = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError(null);
     setInfoNotice(null);
@@ -123,6 +125,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setLocalError(t('errAuthInvalidEmail'));
       return;
     }
+
+    setCheckingPasskey(true);
+    try {
+      const { hasPasskey } = await checkEmailHasPasskey(email.trim());
+      if (hasPasskey) {
+        const signedIn = await onPasskeySignIn();
+        if (signedIn) return;
+        setInfoNotice(t('completeSignInWithPassword'));
+      }
+    } catch {
+      // Fallback cleanly to password input if lookup fails
+    } finally {
+      setCheckingPasskey(false);
+    }
+
     setSignInStep('password');
   };
 
@@ -213,7 +230,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </button>
         </div>
 
-        <div className="p-5 sm:p-6 space-y-5 max-h-[82vh] overflow-y-auto">
+        <div className="p-5 sm:p-6 space-y-5 max-h-[82dvh] overflow-y-auto overscroll-contain">
           {(mode === 'signin' || mode === 'signup') && (
             <div className="grid grid-cols-2 rounded-xl bg-[#0B0D11] p-1 border border-white/[0.06]">
               <button
@@ -279,9 +296,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
               <button
                 type="submit"
-                disabled={signingIn}
+                disabled={signingIn || checkingPasskey}
                 className="w-full min-h-[46px] rounded-xl bg-amber-500 hover:bg-amber-400 text-[#0B0D11] text-sm font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
+                {(signingIn || checkingPasskey) && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>{t('continueBtn')}</span>
               </button>
             </form>
@@ -515,7 +533,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </form>
           )}
 
-          {(mode === 'signin' || mode === 'signup') && (
+          {(mode === 'signin' || mode === 'signup') && (googleEnabled || facebookEnabled) && (
             <>
               <div className="flex items-center gap-3">
                 <div className="h-px flex-1 bg-white/[0.08]" />
@@ -525,53 +543,61 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <div className="h-px flex-1 bg-white/[0.08]" />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  disabled={signingIn}
-                  onClick={() => {
-                    setLocalError(null);
-                    onClearError();
-                    onGoogleLogin();
-                  }}
-                  className="min-h-[44px] px-4 rounded-xl bg-[#F4F5F7] hover:bg-white text-[#0B0D11] text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
-                >
-                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      fill="#4285F4"
-                      d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12 24c3.3 0 6.08-1.09 8.11-2.96l-3.88-3.05c-1.1.74-2.51 1.18-4.23 1.18-3.26 0-6.02-2.2-7-5.17H1.01v3.14C3.05 21.2 7.21 24 12 24Z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5 14c-.25-.74-.39-1.53-.39-2.34s.14-1.6.39-2.34V6.18H1.01C.37 7.46 0 8.9 0 10.42v2.48c0 1.52.37 2.96 1.01 4.24L5 14Z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.05 2.8 1.01 6.86L5 10c.98-2.97 3.74-5.25 7-5.25Z"
-                    />
-                  </svg>
-                  <span className="truncate">{t('googleBtn')}</span>
-                </button>
+              <div
+                className={`grid grid-cols-1 ${
+                  googleEnabled && facebookEnabled ? 'sm:grid-cols-2' : ''
+                } gap-2.5`}
+              >
+                {googleEnabled && (
+                  <button
+                    type="button"
+                    disabled={signingIn}
+                    onClick={() => {
+                      setLocalError(null);
+                      onClearError();
+                      onGoogleLogin();
+                    }}
+                    className="min-h-[44px] px-4 rounded-xl bg-[#F4F5F7] hover:bg-white text-[#0B0D11] text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                  >
+                    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="#4285F4"
+                        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 24c3.3 0 6.08-1.09 8.11-2.96l-3.88-3.05c-1.1.74-2.51 1.18-4.23 1.18-3.26 0-6.02-2.2-7-5.17H1.01v3.14C3.05 21.2 7.21 24 12 24Z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5 14c-.25-.74-.39-1.53-.39-2.34s.14-1.6.39-2.34V6.18H1.01C.37 7.46 0 8.9 0 10.42v2.48c0 1.52.37 2.96 1.01 4.24L5 14Z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.05 2.8 1.01 6.86L5 10c.98-2.97 3.74-5.25 7-5.25Z"
+                      />
+                    </svg>
+                    <span className="truncate">{t('googleBtn')}</span>
+                  </button>
+                )}
 
-                <button
-                  type="button"
-                  disabled={signingIn}
-                  onClick={() => {
-                    setLocalError(null);
-                    onClearError();
-                    onFacebookLogin();
-                  }}
-                  className="min-h-[44px] px-4 rounded-xl bg-[#1877F2] hover:bg-[#166FE5] text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
-                >
-                  <svg className="w-4 h-4 shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047V9.41c0-3.025 1.792-4.697 4.533-4.697 1.312 0 2.686.235 2.686.235v2.97h-1.513c-1.491 0-1.956.93-1.956 1.886v2.269h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073z" />
-                  </svg>
-                  <span className="truncate">{t('facebookBtn')}</span>
-                </button>
+                {facebookEnabled && (
+                  <button
+                    type="button"
+                    disabled={signingIn}
+                    onClick={() => {
+                      setLocalError(null);
+                      onClearError();
+                      onFacebookLogin();
+                    }}
+                    className="min-h-[44px] px-4 rounded-xl bg-[#1877F2] hover:bg-[#166FE5] text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                  >
+                    <svg className="w-4 h-4 shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047V9.41c0-3.025 1.792-4.697 4.533-4.697 1.312 0 2.686.235 2.686.235v2.97h-1.513c-1.491 0-1.956.93-1.956 1.886v2.269h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073z" />
+                    </svg>
+                    <span className="truncate">{t('facebookBtn')}</span>
+                  </button>
+                )}
               </div>
             </>
           )}

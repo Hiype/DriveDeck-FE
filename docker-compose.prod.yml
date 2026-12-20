@@ -1,58 +1,68 @@
-# Production Docker Compose: optimized static bundle + Node Express runtime + optional Caddy TLS proxy
+# Production Docker Compose: hardened Next.js standalone runtime + PostgreSQL 17
+# Designed to sit behind your existing shared Nginx reverse proxy (no bundled Caddy or Nginx container).
 services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: drivedeck-postgres-prod
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-drivedeck}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
+      POSTGRES_DB: ${POSTGRES_DB:-drivedeck}
+    volumes:
+      - drivedeck_prod_pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-drivedeck} -d ${POSTGRES_DB:-drivedeck}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   app:
     build:
       context: .
       target: prod
-      args:
-        VITE_FIREBASE_API_KEY: ${VITE_FIREBASE_API_KEY:-}
-        VITE_FIREBASE_AUTH_DOMAIN: ${VITE_FIREBASE_AUTH_DOMAIN:-}
-        VITE_FIREBASE_PROJECT_ID: ${VITE_FIREBASE_PROJECT_ID:-}
-        VITE_FIREBASE_STORAGE_BUCKET: ${VITE_FIREBASE_STORAGE_BUCKET:-}
-        VITE_FIREBASE_MESSAGING_SENDER_ID: ${VITE_FIREBASE_MESSAGING_SENDER_ID:-}
-        VITE_FIREBASE_APP_ID: ${VITE_FIREBASE_APP_ID:-}
-        VITE_FIREBASE_DATABASE_ID: ${VITE_FIREBASE_DATABASE_ID:-}
-        VITE_USE_FIREBASE_EMULATORS: "false"
     container_name: drivedeck-prod
+    depends_on:
+      postgres:
+        condition: service_healthy
     env_file:
       - .env.prod
     environment:
       NODE_ENV: production
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-drivedeck}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}@postgres:5432/${POSTGRES_DB:-drivedeck}
+      NEXT_TELEMETRY_DISABLED: "1"
     ports:
-      - "${PORT:-3000}:${PORT:-3000}"
+      - "${APP_BIND_HOST:-127.0.0.1}:${PORT:-3000}:3000"
     init: true
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 30s
       timeout: 5s
-      start_period: 10s
+      start_period: 20s
       retries: 3
 
-  # Optional automatic HTTPS reverse proxy (recommended for WebAuthn Passkeys & PWA on custom domains).
-  # Enable with: docker compose --env-file .env.prod -f docker-compose.prod.yml --profile tls up -d --build
-  caddy:
-    image: caddy:2-alpine
-    container_name: drivedeck-caddy
-    profiles:
-      - tls
+  collector:
+    build:
+      context: .
+      target: collector
+    container_name: drivedeck-collector-prod
     depends_on:
-      app:
+      postgres:
         condition: service_healthy
+    env_file:
+      - .env.prod
     environment:
-      DRIVEDECK_DOMAIN: ${DRIVEDECK_DOMAIN:-localhost}
-      DRIVEDECK_PORT: ${PORT:-3000}
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-drivedeck}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}@postgres:5432/${POSTGRES_DB:-drivedeck}
+    init: true
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
 volumes:
-  caddy_data:
-  caddy_config:
+  drivedeck_prod_pgdata:

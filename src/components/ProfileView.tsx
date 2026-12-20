@@ -1,7 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
+  BarChart3,
   CheckCircle2,
+  CreditCard,
+  Download,
+  FileText,
   Fingerprint,
+  Globe,
   KeyRound,
   Loader2,
   Lock,
@@ -11,10 +17,17 @@ import {
   Shield,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Trash2,
   Users,
 } from 'lucide-react';
-import type { GroupMembership, UserPasskey } from '../types';
+import type { GroupMembership, SubscriptionSummary, UserPasskey } from '../types';
+import {
+  getStoredAnalyticsConsent,
+  type AnalyticsConsentState,
+} from '../lib/analytics';
+import { dispatchAnalyticsConsentChange } from './GoogleAnalytics';
+import { openPolarCustomerPortal, startPolarCheckout } from '../lib/marketApi';
 import { isWebAuthnSupported } from '../lib/passkeyClient';
 import { PWAInstallButton } from './PWAInstallButton';
 import { useI18n } from '../i18n';
@@ -27,6 +40,10 @@ interface ProfileViewProps {
   providerIds?: string[];
   passkeys?: UserPasskey[];
   memberships: GroupMembership[];
+  subscription?: SubscriptionSummary | null;
+  isSiteAdmin?: boolean;
+  onOpenAllCars?: () => void;
+  onOpenAdmin?: () => void;
   onSendPasswordReset?: () => Promise<void>;
   onSendVerificationEmail?: () => Promise<void>;
   onRegisterPasskey?: () => Promise<void>;
@@ -44,6 +61,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   providerIds = [],
   passkeys = [],
   memberships,
+  subscription = null,
+  isSiteAdmin = false,
+  onOpenAllCars,
+  onOpenAdmin,
   onSendPasswordReset,
   onSendVerificationEmail,
   onRegisterPasskey,
@@ -58,8 +79,32 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [removingPasskeyId, setRemovingPasskeyId] = useState<string | null>(null);
   const [sendingReset, setSendingReset] = useState(false);
   const [sendingVerify, setSendingVerify] = useState(false);
+  const [billingBusy, setBillingBusy] = useState<string | null>(null);
+  const [billingError, setBillingError] = useState<string | null>(null);
   const [securityMessage, setSecurityMessage] = useState<string | null>(null);
   const [securityError, setSecurityError] = useState<string | null>(null);
+  const [analyticsConsent, setAnalyticsConsent] = useState<AnalyticsConsentState>('unset');
+  const [gaConfigured, setGaConfigured] = useState(false);
+  const [exportingData, setExportingData] = useState(false);
+  const [privacyMessage, setPrivacyMessage] = useState<string | null>(null);
+  const [privacyError, setPrivacyError] = useState<string | null>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+
+  useEffect(() => {
+    setAnalyticsConsent(getStoredAnalyticsConsent());
+    if (process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID) {
+      setGaConfigured(true);
+      return;
+    }
+    fetch('/api/analytics/config', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { measurementId?: string | null } | null) => {
+        if (data?.measurementId) setGaConfigured(true);
+      })
+      .catch(() => undefined);
+  }, []);
 
   const webAuthnSupported = isWebAuthnSupported();
 
@@ -150,6 +195,72 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       setSecurityError(err instanceof Error ? err.message : t('errAuthGeneric'));
     } finally {
       setSendingVerify(false);
+    }
+  };
+
+  const handleDownloadData = async () => {
+    setExportingData(true);
+    setPrivacyMessage(null);
+    setPrivacyError(null);
+    try {
+      const res = await fetch('/api/account/export', { method: 'GET', cache: 'no-store' });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(data?.error || 'Could not download your data right now.');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'drivedeck-my-data.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setPrivacyMessage('Your data export (drivedeck-my-data.json) has been downloaded.');
+    } catch (err) {
+      setPrivacyError(err instanceof Error ? err.message : 'Could not download your data right now.');
+    } finally {
+      setExportingData(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (deleteConfirmText.trim() !== 'DELETE') {
+      setPrivacyError('Please type DELETE to confirm permanent account deletion.');
+      return;
+    }
+    setDeletingAccount(true);
+    setPrivacyMessage(null);
+    setPrivacyError(null);
+    try {
+      const res = await fetch('/api/account', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: 'DELETE' }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+        message?: string;
+        hadActiveSubscription?: boolean;
+      } | null;
+      if (!res.ok) {
+        throw new Error(data?.error || 'Could not delete your account right now.');
+      }
+      if (data?.hadActiveSubscription && data.message) {
+        setPrivacyMessage(data.message);
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+      }
+      await onLogout().catch(() => undefined);
+      window.location.assign('/');
+    } catch (err) {
+      setPrivacyError(
+        err instanceof Error
+          ? err.message
+          : 'Could not delete your account right now. Please contact kristians.murmanis.km7@gmail.com.'
+      );
+      setDeletingAccount(false);
     }
   };
 
@@ -379,6 +490,196 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         )}
       </div>
 
+      {/* Subscription & Plan */}
+      <div className="rounded-2xl bg-[#14171D] border border-sky-400/20 p-5 space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <CreditCard className="w-5 h-5 text-sky-300 shrink-0 mt-0.5" />
+            <div>
+              <h2 className="text-sm font-semibold text-[#F4F5F7]">Plan &amp; billing</h2>
+              <p className="text-xs text-[#A1A8B3] mt-0.5">
+                {subscription?.paywallEnabled ? (
+                  <>
+                    Current plan:{' '}
+                    <strong className="text-sky-200 capitalize">
+                      {subscription.effectiveTier}
+                    </strong>
+                    {subscription.effectiveTier === 'plus'
+                      ? ' (€5/month)'
+                      : subscription.effectiveTier === 'ultimate'
+                        ? ' (€12/month)'
+                        : ' (€0/month)'}
+                  </>
+                ) : (
+                  'All cars and full filters are currently free for everyone — no subscription needed.'
+                )}
+              </p>
+              {subscription?.paywallEnabled &&
+                subscription.cancelAtPeriodEnd &&
+                subscription.currentPeriodEnd && (
+                  <p className="text-[11px] text-amber-300 mt-1">
+                    Cancels on {new Date(subscription.currentPeriodEnd).toLocaleDateString()}
+                  </p>
+                )}
+            </div>
+          </div>
+
+          {onOpenAllCars && (
+            <button
+              type="button"
+              onClick={onOpenAllCars}
+              className="text-xs font-medium text-sky-300 hover:text-sky-200 inline-flex items-center gap-1 shrink-0"
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>All cars</span>
+            </button>
+          )}
+        </div>
+
+        {billingError && (
+          <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-xs text-amber-200">
+            {billingError}
+          </div>
+        )}
+
+        {subscription?.paywallEnabled && (
+        <div className="flex flex-wrap gap-2">
+          {(subscription?.effectiveTier ?? 'free') === 'free' && (
+            <>
+              <button
+                type="button"
+                disabled={billingBusy !== null}
+                onClick={async () => {
+                  setBillingError(null);
+                  setBillingBusy('plus');
+                  try {
+                    await startPolarCheckout('plus');
+                  } catch (err) {
+                    setBillingError(err instanceof Error ? err.message : 'Checkout unavailable.');
+                  } finally {
+                    setBillingBusy(null);
+                  }
+                }}
+                className="min-h-[38px] px-3.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-[#07131D] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                {billingBusy === 'plus' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Get Plus · €5/mo</span>
+              </button>
+              <button
+                type="button"
+                disabled={billingBusy !== null}
+                onClick={async () => {
+                  setBillingError(null);
+                  setBillingBusy('ultimate');
+                  try {
+                    await startPolarCheckout('ultimate');
+                  } catch (err) {
+                    setBillingError(err instanceof Error ? err.message : 'Checkout unavailable.');
+                  } finally {
+                    setBillingBusy(null);
+                  }
+                }}
+                className="min-h-[38px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0B0D11] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                {billingBusy === 'ultimate' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                <span>Get Ultimate · €12/mo</span>
+              </button>
+            </>
+          )}
+
+          {subscription?.effectiveTier === 'plus' && (
+            <button
+              type="button"
+              disabled={billingBusy !== null}
+              onClick={async () => {
+                setBillingError(null);
+                setBillingBusy('ultimate');
+                try {
+                  await startPolarCheckout('ultimate');
+                } catch (err) {
+                  setBillingError(err instanceof Error ? err.message : 'Checkout unavailable.');
+                } finally {
+                  setBillingBusy(null);
+                }
+              }}
+              className="min-h-[38px] px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0B0D11] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Upgrade to Ultimate · €12/mo</span>
+            </button>
+          )}
+
+          {subscription?.hasActivePortal && (
+            <button
+              type="button"
+              disabled={billingBusy !== null}
+              onClick={async () => {
+                setBillingError(null);
+                setBillingBusy('portal');
+                try {
+                  await openPolarCustomerPortal();
+                } catch (err) {
+                  setBillingError(err instanceof Error ? err.message : 'Portal unavailable.');
+                } finally {
+                  setBillingBusy(null);
+                }
+              }}
+              className="min-h-[38px] px-3.5 rounded-xl bg-[#0B0D11] hover:bg-[#1B1F27] border border-white/[0.1] text-xs font-semibold text-[#F4F5F7] inline-flex items-center gap-1.5 disabled:opacity-50"
+            >
+              {billingBusy === 'portal' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>Manage subscription</span>
+            </button>
+          )}
+        </div>
+        )}
+      </div>
+
+      {isSiteAdmin && onOpenAdmin && (
+        <button
+          type="button"
+          onClick={onOpenAdmin}
+          className="w-full min-h-[46px] rounded-2xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-400/30 text-amber-300 text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+        >
+          <Shield className="w-4 h-4" />
+          <span>Open Admin Panel</span>
+        </button>
+      )}
+
+      {gaConfigured && (
+        <div className="rounded-2xl bg-[#14171D] border border-white/[0.08] p-5 flex items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <BarChart3 className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-[#F4F5F7]">Usage analytics</h2>
+              <p className="text-xs text-[#A1A8B3] mt-0.5">
+                {analyticsConsent === 'granted'
+                  ? 'Enabled — anonymous feature usage helps improve DriveDeck.'
+                  : 'Disabled — no analytics events are sent from this browser.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const next = analyticsConsent === 'granted' ? 'denied' : 'granted';
+              dispatchAnalyticsConsentChange(next);
+              setAnalyticsConsent(next);
+            }}
+            className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold shrink-0 transition-colors ${
+              analyticsConsent === 'granted'
+                ? 'bg-[#0B0D11] border border-white/[0.1] text-[#F4F5F7] hover:bg-[#1B1F27]'
+                : 'bg-[#F4F5F7] text-[#0B0D11] hover:bg-white'
+            }`}
+          >
+            {analyticsConsent === 'granted' ? 'Disable' : 'Enable'}
+          </button>
+        </div>
+      )}
+
       <div className="rounded-2xl bg-[#14171D] border border-white/[0.08] p-5 space-y-4">
         <div className="flex items-start gap-3">
           <Smartphone className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
@@ -388,6 +689,130 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
         </div>
         <PWAInstallButton fullWidth />
+      </div>
+
+      {/* Privacy, GDPR Data Controls & Legal */}
+      <div className="rounded-2xl bg-[#14171D] border border-white/[0.08] p-5 space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <FileText className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <h2 className="text-sm font-semibold text-[#F4F5F7]">Privacy, data &amp; legal</h2>
+              <p className="text-xs text-[#A1A8B3] mt-0.5">
+                Download a copy of your personal data, review legal terms, or permanently delete your account.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/legal"
+            className="text-xs font-medium text-sky-300 hover:text-sky-200 underline underline-offset-4 shrink-0"
+          >
+            Legal &amp; Privacy
+          </Link>
+        </div>
+
+        {privacyMessage && (
+          <div className="rounded-xl bg-emerald-950/50 border border-emerald-500/30 px-3.5 py-2.5 text-xs text-emerald-200 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{privacyMessage}</span>
+          </div>
+        )}
+
+        {privacyError && (
+          <div
+            role="alert"
+            className="rounded-xl bg-rose-950/60 border border-rose-500/30 px-3.5 py-2.5 text-xs text-rose-200"
+          >
+            {privacyError}
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2.5">
+          <button
+            type="button"
+            disabled={exportingData}
+            onClick={() => void handleDownloadData()}
+            className="min-h-[38px] px-3.5 rounded-xl bg-[#0B0D11] hover:bg-[#1B1F27] border border-white/[0.1] text-xs font-semibold text-[#F4F5F7] inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+          >
+            {exportingData ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Download className="w-3.5 h-3.5 text-sky-300" />
+            )}
+            <span>Download my data (JSON)</span>
+          </button>
+
+          {!showDeleteConfirm && (
+            <button
+              type="button"
+              onClick={() => {
+                setPrivacyError(null);
+                setPrivacyMessage(null);
+                setDeleteConfirmText('');
+                setShowDeleteConfirm(true);
+              }}
+              className="min-h-[38px] px-3.5 rounded-xl bg-white/[0.04] hover:bg-rose-950/60 border border-white/[0.08] hover:border-rose-500/30 text-xs font-semibold text-rose-300 inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete my account</span>
+            </button>
+          )}
+        </div>
+
+        {showDeleteConfirm && (
+          <div className="rounded-xl border border-rose-500/30 bg-rose-950/25 p-4 space-y-3">
+            <p className="text-xs text-rose-100 leading-relaxed">
+              This permanently erases your account, group memberships, votes, and saved searches.
+              If you have an active Plus or Ultimate plan, please cancel it via{' '}
+              <strong className="text-white">Manage subscription</strong> first so future billing
+              stops.
+            </p>
+            <div className="space-y-1.5">
+              <label
+                htmlFor="delete-account-confirm"
+                className="block text-[11px] font-medium text-rose-200"
+              >
+                Type <span className="font-mono font-bold text-white">DELETE</span> to confirm
+              </label>
+              <input
+                id="delete-account-confirm"
+                type="text"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder="DELETE"
+                autoComplete="off"
+                className="w-full min-h-[40px] rounded-lg bg-[#0B0D11] border border-white/[0.12] px-3 text-sm text-[#F4F5F7] placeholder:text-[#555C69] focus:outline-none focus:border-rose-400"
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={deletingAccount || deleteConfirmText.trim() !== 'DELETE'}
+                onClick={() => void handleDeleteAccount()}
+                className="min-h-[38px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+              >
+                {deletingAccount ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>Permanently delete</span>
+              </button>
+              <button
+                type="button"
+                disabled={deletingAccount}
+                onClick={() => {
+                  setShowDeleteConfirm(false);
+                  setDeleteConfirmText('');
+                  setPrivacyError(null);
+                }}
+                className="min-h-[38px] px-3.5 rounded-xl bg-[#0B0D11] hover:bg-[#1B1F27] border border-white/[0.1] text-xs font-semibold text-[#A1A8B3] hover:text-[#F4F5F7] transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <button

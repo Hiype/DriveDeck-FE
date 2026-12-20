@@ -78,7 +78,7 @@ export const EmailVerificationGate: React.FC<EmailVerificationGateProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0D11] text-[#F4F5F7] flex flex-col">
+    <div className="min-h-dvh bg-[#0B0D11] text-[#F4F5F7] flex flex-col pt-safe pb-safe">
       <header className="border-b border-white/[0.07] bg-[#0B0D11]/90">
         <div className="max-w-4xl mx-auto h-16 px-5 flex items-center justify-between gap-4">
           <BrandMark />

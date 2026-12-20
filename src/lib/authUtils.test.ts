@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   getConnectedProviderIds,
   isValidEmail,
-  mapFirebaseAuthErrorKey,
+  mapAuthErrorKey,
   parseAuthActionParams,
   suggestPasskeyLabel,
   validatePassword,
@@ -71,33 +71,34 @@ test('validateSignUpFields returns specific error keys', () => {
   );
 });
 
-test('parseAuthActionParams extracts Firebase verifyEmail and resetPassword params', () => {
-  assert.deepEqual(parseAuthActionParams('?mode=verifyEmail&oobCode=abc123&lang=en'), {
+test('parseAuthActionParams extracts verifyEmail and resetPassword tokens', () => {
+  assert.deepEqual(parseAuthActionParams('?mode=verifyEmail&token=abc123&lang=en'), {
     mode: 'verifyEmail',
-    oobCode: 'abc123',
+    token: 'abc123',
   });
-  assert.deepEqual(parseAuthActionParams('?mode=resetPassword&oobCode=xyz987'), {
+  assert.deepEqual(parseAuthActionParams('?mode=resetPassword&token=xyz987'), {
     mode: 'resetPassword',
-    oobCode: 'xyz987',
+    token: 'xyz987',
   });
   assert.equal(parseAuthActionParams('?mode=verifyEmail'), null);
-  assert.equal(parseAuthActionParams('?mode=unknown&oobCode=123'), null);
+  assert.equal(parseAuthActionParams('?mode=unknown&token=123'), null);
 });
 
-test('mapFirebaseAuthErrorKey maps known Firebase auth codes cleanly', () => {
-  assert.equal(mapFirebaseAuthErrorKey({ code: 'auth/email-already-in-use' }), 'errAuthEmailInUse');
-  assert.equal(mapFirebaseAuthErrorKey({ code: 'auth/invalid-credential' }), 'errAuthInvalidCredentials');
-  assert.equal(mapFirebaseAuthErrorKey({ code: 'auth/operation-not-allowed' }), 'errAuthProviderDisabled');
-  assert.equal(mapFirebaseAuthErrorKey({ code: 'auth/account-exists-with-different-credential' }), 'errAuthAccountExistsDiffCred');
-  assert.equal(mapFirebaseAuthErrorKey({ code: 'auth/unknown' }), 'errAuthGeneric');
+test('mapAuthErrorKey maps Better Auth codes and HTTP statuses cleanly', () => {
+  assert.equal(mapAuthErrorKey({ code: 'USER_ALREADY_EXISTS' }), 'errAuthEmailInUse');
+  assert.equal(mapAuthErrorKey({ code: 'INVALID_EMAIL_OR_PASSWORD' }), 'errAuthInvalidCredentials');
+  assert.equal(mapAuthErrorKey({ code: 'PROVIDER_NOT_FOUND' }), 'errAuthProviderDisabled');
+  assert.equal(mapAuthErrorKey({ status: 429 }), 'errAuthTooManyRequests');
+  assert.equal(mapAuthErrorKey({ code: 'INVALID_TOKEN' }), 'errAuthInvalidActionCode');
+  assert.equal(mapAuthErrorKey({ code: 'UNKNOWN_CODE' }), 'errAuthGeneric');
 });
 
 test('suggestPasskeyLabel and getConnectedProviderIds produce clean defaults', () => {
   assert.equal(suggestPasskeyLabel('Mozilla/5.0 (Macintosh; Intel Mac OS X)'), 'Mac Touch ID Passkey');
   assert.equal(suggestPasskeyLabel('Mozilla/5.0 (Windows NT 10.0; Win64)'), 'Windows Hello Passkey');
   assert.equal(suggestPasskeyLabel('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)'), 'iPhone Passkey');
-  assert.deepEqual(
-    getConnectedProviderIds([{ providerId: 'google.com' }, { providerId: 'password' }, { providerId: 'google.com' }]),
-    ['google.com', 'password']
-  );
+  assert.deepEqual(getConnectedProviderIds(['google.com', 'password', 'google.com']), [
+    'google.com',
+    'password',
+  ]);
 });

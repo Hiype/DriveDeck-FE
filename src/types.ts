@@ -102,6 +102,7 @@ export interface ScrapedListingDraft {
 }
 
 export interface UserPasskey {
+  id?: string;
   credentialId: string;
   uid: string;
   label: string;
@@ -114,4 +115,187 @@ export interface UserPasskey {
   lastUsedAt?: unknown;
 }
 
-export type AppView = 'swipe' | 'listings' | 'profile' | 'about';
+export type UserRole = 'user' | 'admin';
+
+export type PlanTier = 'free' | 'plus' | 'ultimate';
+
+export type SubscriptionStatus =
+  | 'free'
+  | 'active'
+  | 'trialing'
+  | 'past_due'
+  | 'canceled'
+  | 'revoked'
+  | 'incomplete';
+
+export interface SubscriptionSummary {
+  tier: PlanTier;
+  effectiveTier: PlanTier;
+  status: SubscriptionStatus;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd: boolean;
+  adminOverrideTier: PlanTier | null;
+  polarConfigured: boolean;
+  plusPriceEur: number;
+  ultimatePriceEur: number;
+  hasActivePortal: boolean;
+  paywallEnabled?: boolean;
+}
+
+export type MarketSourceCategory =
+  | 'classifieds'
+  | 'reseller'
+  | 'dealer'
+  | 'used_lot';
+
+export type ExtractionMode = 'html' | 'json-ld' | 'json-feed';
+
+export type SellerType = 'private' | 'dealer' | 'unknown';
+
+export interface MarketListing {
+  id: string;
+  sourceSlug: string;
+  sourceName: string;
+  externalId: string;
+  vin: string | null;
+  title: string;
+  make: string;
+  model: string;
+  year: number;
+  priceEur: number;
+  previousPriceEur: number | null;
+  engineType: EngineType;
+  engineDisplacementL: number | null;
+  powerKw: number | null;
+  transmission: TransmissionType;
+  drivetrain: string | null;
+  bodyStyle: string | null;
+  mileageKm: number;
+  color: string;
+  city: string | null;
+  sellerType: SellerType;
+  taValidUntil: string | null;
+  fuelConsumption: string;
+  images: string[];
+  categorizedFeatures: CategorizedFeatureGroup[];
+  description: string;
+  sourceUrl: string;
+  isActive: boolean;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  userDecision?: VoteDecision | null;
+  userVotedAt?: string | null;
+}
+
+export interface MarketSummaryStats {
+  availableCars: number;
+  newLast24h: number;
+  sourcesCount: number;
+  lastUpdatedAt: string | null;
+  plusPriceEur: number;
+  ultimatePriceEur: number;
+  polarConfigured: boolean;
+  paywallEnabled?: boolean;
+}
+
+export type MarketSortOption =
+  | 'newest'
+  | 'price_asc'
+  | 'price_desc'
+  | 'year_desc'
+  | 'mileage_asc'
+  | 'power_desc';
+
+export interface MarketFilterCriteria {
+  query?: string;
+  sources?: string[];
+  makes?: string[];
+  model?: string;
+  priceMin?: number;
+  priceMax?: number;
+  yearMin?: number;
+  yearMax?: number;
+  mileageMin?: number;
+  mileageMax?: number;
+  engineTypes?: EngineType[];
+  transmissions?: TransmissionType[];
+  bodyStyles?: string[];
+  drivetrains?: string[];
+  powerKwMin?: number;
+  powerKwMax?: number;
+  displacementLMin?: number;
+  displacementLMax?: number;
+  colors?: string[];
+  cities?: string[];
+  sellerTypes?: SellerType[];
+  hasTaValid?: boolean;
+  onlyPriceDrops?: boolean;
+  hasVin?: boolean;
+  featuresQuery?: string;
+  postedWithinDays?: number;
+  sort?: MarketSortOption;
+}
+
+export interface MarketFilterOptions {
+  sources: Array<{ slug: string; displayName: string; count: number }>;
+  makes: string[];
+  bodyStyles: string[];
+  drivetrains: string[];
+  colors: string[];
+  cities: string[];
+}
+
+export interface MarketFilterPreset {
+  id: string;
+  name: string;
+  filters: MarketFilterCriteria;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CollectorSourceInfo {
+  slug: string;
+  displayName: string;
+  baseUrl: string;
+  category: MarketSourceCategory;
+  extractionMode: ExtractionMode;
+  enabled: boolean;
+  status: 'idle' | 'running' | 'nominal' | 'degraded';
+  activeCount: number;
+  lastRunAt: string | null;
+  lastSuccessAt: string | null;
+  lastError: string | null;
+  workerHeartbeatAt: string | null;
+}
+
+export interface CollectorRunInfo {
+  id: string;
+  sourceSlug: string;
+  triggerType: 'scheduled' | 'manual';
+  triggeredBy: string | null;
+  status: 'queued' | 'running' | 'completed' | 'failed';
+  startedAt: string | null;
+  finishedAt: string | null;
+  fetchedCount: number;
+  insertedCount: number;
+  updatedCount: number;
+  deactivatedCount: number;
+  errorSummary: string | null;
+  createdAt: string;
+}
+
+export interface AdminUserRow {
+  id: string;
+  name: string;
+  email: string;
+  emailVerified: boolean;
+  role: UserRole;
+  tier: PlanTier;
+  effectiveTier: PlanTier;
+  status: SubscriptionStatus;
+  adminOverrideTier: PlanTier | null;
+  createdAt: string;
+}
+
+export type AppView = 'swipe' | 'listings' | 'profile' | 'about' | 'all-cars' | 'admin';
+

@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import { RefreshCw, ShieldAlert } from 'lucide-react';
 import { getStandaloneTranslations } from '../i18n';
@@ -43,7 +45,7 @@ export class ErrorBoundary extends React.Component<
       }
 
       return (
-        <div className="min-h-screen bg-[#0B0D11] text-[#F4F5F7] flex items-center justify-center p-6">
+        <div className="min-h-dvh bg-[#0B0D11] text-[#F4F5F7] flex items-center justify-center p-6">
           <div className="max-w-md w-full rounded-2xl bg-[#14171D] border border-white/[0.08] p-6 space-y-4 shadow-2xl">
             <div className="flex items-center gap-3 text-amber-400">
               <ShieldAlert className="w-6 h-6 shrink-0" />

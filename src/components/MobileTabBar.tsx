@@ -36,7 +36,7 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
   return (
     <nav
       aria-label="Mobile navigation"
-      className="fixed bottom-0 inset-x-0 z-30 md:hidden bg-[#0B0D11]/95 backdrop-blur-md border-t border-white/[0.08] pb-safe"
+      className="fixed bottom-0 inset-x-0 z-30 md:hidden bg-[#0B0D11]/95 backdrop-blur-md border-t border-white/[0.08] pb-safe px-safe"
     >
       <div className={`grid ${items.length === 4 ? 'grid-cols-4' : 'grid-cols-3'} h-14 items-center`}>
         {items.map((item) => {

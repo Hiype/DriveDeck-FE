@@ -372,7 +372,7 @@ export const en = {
   orContinueWith: 'Or continue with',
   createAccountTab: 'Create Account',
   signInAccountTitle: 'Sign in to DriveDeck',
-  signInAccountSubtitle: 'Use your email, Google, or Facebook to access your shared garage.',
+  signInAccountSubtitle: 'Use your email or passkey to access your shared garage.',
   createAccountTitle: 'Create your account',
   createAccountSubtitle: 'Start a shared garage and verify your email to sync across devices.',
   forgotPasswordTitle: 'Reset your password',

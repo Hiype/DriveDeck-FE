@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   AnimatePresence,
   motion,
@@ -31,6 +32,8 @@ import { useI18n } from '../i18n';
 interface LandingPreviewProps {
   signingIn: boolean;
   authError: string | null;
+  googleEnabled?: boolean;
+  facebookEnabled?: boolean;
   onGoogleLogin: () => void;
   onFacebookLogin: () => void;
   onOpenAuth: (mode: AuthModalMode) => void;
@@ -194,7 +197,7 @@ const PreviewDeckCard: React.FC<PreviewDeckCardProps> = ({
           onSwipeDecision(car, 'pass');
         }
       }}
-      className={`absolute inset-0 rounded-xl overflow-hidden bg-[#0B0D11] border border-white/[0.08] shadow-2xl shadow-black/75 select-none will-change-transform touch-pan-y ${
+      className={`absolute inset-0 rounded-xl overflow-hidden bg-[#0B0D11] border border-white/[0.08] shadow-2xl shadow-black/75 select-none will-change-transform touch-pan-y touch-card ${
         isTop ? 'cursor-grab active:cursor-grabbing' : ''
       }`}
     >
@@ -312,6 +315,8 @@ const PreviewDeckCard: React.FC<PreviewDeckCardProps> = ({
 export const LandingPreview: React.FC<LandingPreviewProps> = ({
   signingIn,
   authError,
+  googleEnabled = false,
+  facebookEnabled = false,
   onGoogleLogin,
   onFacebookLogin,
   onOpenAuth,
@@ -405,9 +410,9 @@ export const LandingPreview: React.FC<LandingPreviewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0D11] text-[#F4F5F7] flex flex-col overflow-x-clip">
+    <div className="min-h-dvh bg-[#0B0D11] text-[#F4F5F7] flex flex-col overflow-x-clip">
       {/* 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#0B0D11]/90 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#0B0D11]/90 backdrop-blur-md pt-safe-header px-safe">
         <div className="max-w-7xl mx-auto h-16 px-3.5 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-5 lg:gap-8">
           <a href="#top" className="min-w-0 shrink">
             <BrandMark />
@@ -507,24 +512,30 @@ export const LandingPreview: React.FC<LandingPreviewProps> = ({
                   <PWAInstallButton variant="subtle" />
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={signingIn}
-                    onClick={onGoogleLogin}
-                    className="min-h-[38px] px-3.5 rounded-xl bg-[#14171D] hover:bg-[#1B1F27] border border-white/[0.08] text-xs font-semibold text-[#F4F5F7] inline-flex items-center gap-2 transition-colors disabled:opacity-50"
-                  >
-                    <span>{t('continueWithGoogle')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={signingIn}
-                    onClick={onFacebookLogin}
-                    className="min-h-[38px] px-3.5 rounded-xl bg-[#14171D] hover:bg-[#1B1F27] border border-white/[0.08] text-xs font-semibold text-[#F4F5F7] inline-flex items-center gap-2 transition-colors disabled:opacity-50"
-                  >
-                    <span>{t('continueWithFacebook')}</span>
-                  </button>
-                </div>
+                {(googleEnabled || facebookEnabled) && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {googleEnabled && (
+                      <button
+                        type="button"
+                        disabled={signingIn}
+                        onClick={onGoogleLogin}
+                        className="min-h-[38px] px-3.5 rounded-xl bg-[#14171D] hover:bg-[#1B1F27] border border-white/[0.08] text-xs font-semibold text-[#F4F5F7] inline-flex items-center gap-2 transition-colors disabled:opacity-50"
+                      >
+                        <span>{t('continueWithGoogle')}</span>
+                      </button>
+                    )}
+                    {facebookEnabled && (
+                      <button
+                        type="button"
+                        disabled={signingIn}
+                        onClick={onFacebookLogin}
+                        className="min-h-[38px] px-3.5 rounded-xl bg-[#14171D] hover:bg-[#1B1F27] border border-white/[0.08] text-xs font-semibold text-[#F4F5F7] inline-flex items-center gap-2 transition-colors disabled:opacity-50"
+                      >
+                        <span>{t('continueWithFacebook')}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="pt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#707887]">
@@ -832,7 +843,7 @@ export const LandingPreview: React.FC<LandingPreviewProps> = ({
       <footer className="border-t border-white/[0.07] py-6 px-5 sm:px-8">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#707887]">
           <BrandMark />
-          <div className="flex items-center gap-6">
+          <div className="flex flex-wrap items-center justify-center gap-6">
             <a href="#live-preview" className="hover:text-[#F4F5F7] transition-colors">
               {t('footerPreview')}
             </a>
@@ -842,6 +853,9 @@ export const LandingPreview: React.FC<LandingPreviewProps> = ({
             <a href="#consensus" className="hover:text-[#F4F5F7] transition-colors">
               {t('footerRankings')}
             </a>
+            <Link href="/legal" className="hover:text-[#F4F5F7] transition-colors">
+              Legal · Privacy · Terms
+            </Link>
           </div>
         </div>
       </footer>

@@ -17,7 +17,11 @@ import {
   X,
 } from 'lucide-react';
 import type { CarListing, GroupDoc, GroupMember } from '../types';
-import { decodeQrFromImageFile, decodeQrFromRgba } from '../lib/qrUtils';
+import {
+  computeScaledQrDimensions,
+  decodeQrFromImageFile,
+  decodeQrFromRgba,
+} from '../lib/qrUtils';
 import { useI18n } from '../i18n';
 
 export const CreateGroupModal: React.FC<{
@@ -257,22 +261,38 @@ export const JoinGroupModal: React.FC<{
         return;
       }
 
-      const tick = () => {
+      let lastScanAt = 0;
+      const tick = (now: number) => {
         if (stopped) return;
-        const canvas = canvasRef.current;
-        if (canvas && video.readyState === video.HAVE_ENOUGH_DATA && video.videoWidth > 0 && video.videoHeight > 0) {
-          canvas.width = video.videoWidth;
-          canvas.height = video.videoHeight;
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-            const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-            const decoded = decodeQrFromRgba(imgData.data, imgData.width, imgData.height);
-            if (decoded) {
-              stopCameraStream();
-              setInviteInput(decoded);
-              void handleSubmitCode(decoded);
-              return;
+        if (now - lastScanAt >= 120) {
+          lastScanAt = now;
+          const canvas = canvasRef.current;
+          if (
+            canvas &&
+            video.readyState === video.HAVE_ENOUGH_DATA &&
+            video.videoWidth > 0 &&
+            video.videoHeight > 0
+          ) {
+            const { width, height } = computeScaledQrDimensions(
+              video.videoWidth,
+              video.videoHeight,
+              640
+            );
+            if (width > 0 && height > 0) {
+              if (canvas.width !== width) canvas.width = width;
+              if (canvas.height !== height) canvas.height = height;
+              const ctx = canvas.getContext('2d', { willReadFrequently: true });
+              if (ctx) {
+                ctx.drawImage(video, 0, 0, width, height);
+                const imgData = ctx.getImageData(0, 0, width, height);
+                const decoded = decodeQrFromRgba(imgData.data, imgData.width, imgData.height);
+                if (decoded) {
+                  stopCameraStream();
+                  setInviteInput(decoded);
+                  void handleSubmitCode(decoded);
+                  return;
+                }
+              }
             }
           }
         }
@@ -354,7 +374,7 @@ export const JoinGroupModal: React.FC<{
         {scanning ? (
           <div className="space-y-3">
             <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-black">
-              <video ref={videoRef} className="w-full h-full object-cover" muted playsInline />
+              <video ref={videoRef} className="w-full h-full object-cover" autoPlay muted playsInline />
               <canvas ref={canvasRef} className="hidden" />
               <div className="absolute inset-8 border-2 border-amber-400/70 rounded-2xl pointer-events-none" />
             </div>
@@ -485,10 +505,30 @@ export const GroupManagerModal: React.FC<{
 
   if (!open || !group) return null;
 
-  const inviteUrl = `${window.location.origin}/?invite=${group.inviteCode}`;
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const inviteUrl = `${origin}/?invite=${group.inviteCode}`;
 
   const copyInvite = async () => {
-    await navigator.clipboard.writeText(inviteUrl);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(inviteUrl);
+      } else {
+        throw new Error('Clipboard API unavailable');
+      }
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = inviteUrl;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+      } finally {
+        document.body.removeChild(textarea);
+      }
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -519,7 +559,7 @@ export const GroupManagerModal: React.FC<{
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: '100%', opacity: 0 }}
           transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-          className="relative z-10 w-full sm:max-w-lg max-h-[90vh] bg-[#14171D] border border-white/[0.1] rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl"
+          className="relative z-10 w-full sm:max-w-lg max-h-[90dvh] bg-[#14171D] border border-white/[0.1] rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl pb-safe sm:pb-0"
         >
           <div className="px-5 py-4 border-b border-white/[0.06] flex items-center justify-between">
             <div>
@@ -559,7 +599,7 @@ export const GroupManagerModal: React.FC<{
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-5">
             {tab === 'invite' && (
               <>
                 <form

@@ -16,8 +16,8 @@ export const SAMPLE_LISTINGS: ScrapedListingDraft[] = [
     description:
       'Single-owner Taycan Cross Turismo 4S finished in Oak Green Metallic with adaptive air suspension, panoramic glass roof, and Sport Chrono Package. Full Porsche service history and battery health certificate included.',
     images: [
-      '/src/assets/images/car_porsche_taycan_1797337361198.jpg',
-      '/src/assets/images/car_interior_cockpit_1797337361654.jpg',
+      '/images/car_porsche_taycan_1797337361198.jpg',
+      '/images/car_interior_cockpit_1797337361654.jpg',
     ],
     categorizedFeatures: [
       {
@@ -54,8 +54,8 @@ export const SAMPLE_LISTINGS: ScrapedListingDraft[] = [
     description:
       'Inline-6 twin-scroll turbo touring estate in immaculate condition. Equipped with M Sport differential, Laserlight headlights, and Vernasca leather sport seats.',
     images: [
-      '/src/assets/images/car_bmw_m340i_1797337360760.jpg',
-      '/src/assets/images/car_interior_cockpit_1797337361654.jpg',
+      '/images/car_bmw_m340i_1797337360760.jpg',
+      '/images/car_interior_cockpit_1797337361654.jpg',
     ],
     categorizedFeatures: [
       {
@@ -87,7 +87,7 @@ export const SAMPLE_LISTINGS: ScrapedListingDraft[] = [
     fuelConsumption: '23.0 kWh/100km (515 km Range)',
     description:
       'Dual-motor all-terrain electric SUV with expedition roof rack, air compressor, and 7-passenger seating. Stored indoors and fast-charge ready.',
-    images: ['/src/assets/images/car_rivian_suv_1797337362472.jpg'],
+    images: ['/images/car_rivian_suv_1797337362472.jpg'],
     categorizedFeatures: [
       {
         category: 'Performance',
@@ -119,8 +119,8 @@ export const SAMPLE_LISTINGS: ScrapedListingDraft[] = [
     description:
       'Twin-turbo V6 Sportback wrapped in stealth satin film over Mythos Black. Includes RS Ceramic brakes, Carbon Optic package, and Bang & Olufsen 3D sound.',
     images: [
-      '/src/assets/images/car_audi_rs5_1797337360035.jpg',
-      '/src/assets/images/car_interior_cockpit_1797337361654.jpg',
+      '/images/car_audi_rs5_1797337360035.jpg',
+      '/images/car_interior_cockpit_1797337361654.jpg',
     ],
     categorizedFeatures: [
       {

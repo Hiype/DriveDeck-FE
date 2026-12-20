@@ -1,21 +1,59 @@
-# Dev / Staging Docker Compose: self-contained container running Express + Vite dev middleware
+# Dev / Staging Docker Compose: self-contained Next.js container + PostgreSQL 17
 services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: drivedeck-postgres-dev
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-drivedeck}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-drivedeck_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-drivedeck}
+    volumes:
+      - drivedeck_dev_pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-drivedeck} -d ${POSTGRES_DB:-drivedeck}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   app:
     build:
       context: .
       target: dev
     container_name: drivedeck-dev
+    depends_on:
+      postgres:
+        condition: service_healthy
     env_file:
       - .env.dev
     environment:
       NODE_ENV: development
-      DISABLE_HMR: "true"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-drivedeck}:${POSTGRES_PASSWORD:-drivedeck_dev}@postgres:5432/${POSTGRES_DB:-drivedeck}
+      NEXT_TELEMETRY_DISABLED: "1"
     ports:
-      - "${PORT:-3000}:${PORT:-3000}"
+      - "${APP_BIND_HOST:-127.0.0.1}:${PORT:-3000}:3000"
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 30s
       timeout: 5s
-      start_period: 15s
+      start_period: 25s
       retries: 3
+
+  collector:
+    build:
+      context: .
+      target: collector
+    container_name: drivedeck-collector-dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env.dev
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://${POSTGRES_USER:-drivedeck}:${POSTGRES_PASSWORD:-drivedeck_dev}@postgres:5432/${POSTGRES_DB:-drivedeck}
+    restart: unless-stopped
+
+volumes:
+  drivedeck_dev_pgdata:

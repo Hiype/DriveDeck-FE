@@ -1,13 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import {
-  applyActionCode,
-  confirmPasswordReset,
-  verifyPasswordResetCode,
-} from 'firebase/auth';
 import { CheckCircle2, Eye, EyeOff, KeyRound, Loader2, MailCheck, X } from 'lucide-react';
-import { auth } from '../lib/firebase';
+import { authClient } from '../lib/auth-client';
 import type { ParsedAuthAction } from '../lib/authUtils';
-import { mapFirebaseAuthErrorKey, validatePassword } from '../lib/authUtils';
+import { mapAuthErrorKey, validatePassword } from '../lib/authUtils';
 import { useI18n } from '../i18n';
 
 interface EmailActionModalProps {
@@ -27,7 +22,6 @@ export const EmailActionModal: React.FC<EmailActionModalProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
-  const [targetEmail, setTargetEmail] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -39,21 +33,22 @@ export const EmailActionModal: React.FC<EmailActionModalProps> = ({
     setLoading(true);
     setError(null);
     setDone(false);
-    setTargetEmail(null);
 
     const run = async () => {
       try {
         if (action.mode === 'verifyEmail' || action.mode === 'recoverEmail') {
-          await applyActionCode(auth, action.oobCode);
+          const res = await authClient.verifyEmail({
+            query: { token: action.token },
+          });
+          if (res.error) {
+            throw res.error;
+          }
           await onVerifiedRefresh();
           if (active) setDone(true);
-        } else if (action.mode === 'resetPassword') {
-          const email = await verifyPasswordResetCode(auth, action.oobCode);
-          if (active) setTargetEmail(email);
         }
       } catch (err) {
         if (active) {
-          setError(t(mapFirebaseAuthErrorKey(err)));
+          setError(t(mapAuthErrorKey(err)));
         }
       } finally {
         if (active) setLoading(false);
@@ -82,10 +77,16 @@ export const EmailActionModal: React.FC<EmailActionModalProps> = ({
 
     setSubmitting(true);
     try {
-      await confirmPasswordReset(auth, action.oobCode, newPassword);
+      const res = await authClient.resetPassword({
+        newPassword,
+        token: action.token,
+      });
+      if (res.error) {
+        throw res.error;
+      }
       setDone(true);
     } catch (err) {
-      setError(t(mapFirebaseAuthErrorKey(err)));
+      setError(t(mapAuthErrorKey(err)));
     } finally {
       setSubmitting(false);
     }
@@ -112,7 +113,6 @@ export const EmailActionModal: React.FC<EmailActionModalProps> = ({
               <h2 id="email-action-title" className="font-[var(--font-display)] text-lg font-bold text-[#F4F5F7]">
                 {action.mode === 'resetPassword' ? t('chooseNewPasswordTitle') : t('emailVerificationActionTitle')}
               </h2>
-              {targetEmail && <p className="text-xs text-[#A1A8B3]">{targetEmail}</p>}
             </div>
           </div>
           <button

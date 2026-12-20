@@ -4,7 +4,7 @@ export type AuthActionMode = 'verifyEmail' | 'resetPassword' | 'recoverEmail';
 
 export interface ParsedAuthAction {
   mode: AuthActionMode;
-  oobCode: string;
+  token: string;
 }
 
 export function isValidEmail(raw: string): boolean {
@@ -35,10 +35,10 @@ export function parseAuthActionParams(search: string): ParsedAuthAction | null {
   try {
     const params = new URLSearchParams(search);
     const mode = params.get('mode');
-    const oobCode = params.get('oobCode')?.trim() || '';
-    if (!oobCode) return null;
+    const token = (params.get('token') || params.get('oobCode') || '').trim();
+    if (!token) return null;
     if (mode === 'verifyEmail' || mode === 'resetPassword' || mode === 'recoverEmail') {
-      return { mode, oobCode };
+      return { mode, token };
     }
     return null;
   } catch {
@@ -46,42 +46,62 @@ export function parseAuthActionParams(search: string): ParsedAuthAction | null {
   }
 }
 
-export function mapFirebaseAuthErrorKey(err: unknown): TranslationKey {
-  const code =
-    typeof err === 'object' && err !== null && 'code' in err
-      ? String((err as { code?: unknown }).code || '')
-      : '';
+export function mapAuthErrorKey(err: unknown): TranslationKey {
+  const rec = typeof err === 'object' && err !== null ? (err as Record<string, unknown>) : null;
+  const code = rec && typeof rec.code === 'string' ? rec.code.toUpperCase() : '';
+  const status = rec && typeof rec.status === 'number' ? rec.status : 0;
+  const msg =
+    err instanceof Error
+      ? err.message.toLowerCase()
+      : rec && typeof rec.message === 'string'
+        ? rec.message.toLowerCase()
+        : '';
 
-  switch (code) {
-    case 'auth/invalid-email':
-      return 'errAuthInvalidEmail';
-    case 'auth/user-disabled':
-      return 'errAuthUserDisabled';
-    case 'auth/user-not-found':
-    case 'auth/wrong-password':
-    case 'auth/invalid-credential':
-      return 'errAuthInvalidCredentials';
-    case 'auth/email-already-in-use':
-      return 'errAuthEmailInUse';
-    case 'auth/weak-password':
-      return 'errAuthWeakPassword';
-    case 'auth/too-many-requests':
-      return 'errAuthTooManyRequests';
-    case 'auth/popup-closed-by-user':
-    case 'auth/cancelled-popup-request':
-      return 'signInCancelled';
-    case 'auth/account-exists-with-different-credential':
-      return 'errAuthAccountExistsDiffCred';
-    case 'auth/operation-not-allowed':
-      return 'errAuthProviderDisabled';
-    case 'auth/expired-action-code':
-    case 'auth/invalid-action-code':
-      return 'errAuthInvalidActionCode';
-    case 'auth/requires-recent-login':
-      return 'errAuthRequiresRecentLogin';
-    default:
-      return 'errAuthGeneric';
+  if (status === 429 || code.includes('TOO_MANY_REQUESTS') || msg.includes('too many requests')) {
+    return 'errAuthTooManyRequests';
   }
+  if (
+    code === 'INVALID_EMAIL_OR_PASSWORD' ||
+    code === 'INVALID_PASSWORD' ||
+    code === 'USER_NOT_FOUND' ||
+    msg.includes('invalid email or password')
+  ) {
+    return 'errAuthInvalidCredentials';
+  }
+  if (
+    code === 'USER_ALREADY_EXISTS' ||
+    code === 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL' ||
+    msg.includes('already exists')
+  ) {
+    return 'errAuthEmailInUse';
+  }
+  if (code === 'INVALID_EMAIL' || msg.includes('invalid email')) {
+    return 'errAuthInvalidEmail';
+  }
+  if (code === 'PASSWORD_TOO_SHORT' || msg.includes('password is too short')) {
+    return 'errAuthWeakPassword';
+  }
+  if (
+    code === 'INVALID_TOKEN' ||
+    code === 'TOKEN_EXPIRED' ||
+    msg.includes('invalid token') ||
+    msg.includes('expired')
+  ) {
+    return 'errAuthInvalidActionCode';
+  }
+  if (code === 'EMAIL_NOT_VERIFIED' || msg.includes('not verified')) {
+    return 'emailNotVerifiedYet';
+  }
+  if (code === 'AUTH_CANCELLED' || code === 'NOTALLOWEDERROR' || msg.includes('cancel')) {
+    return 'signInCancelled';
+  }
+  if (code === 'PROVIDER_NOT_FOUND' || msg.includes('provider not found')) {
+    return 'errAuthProviderDisabled';
+  }
+  if (code === 'ACCOUNT_ALREADY_LINKED_TO_DIFFERENT_USER') {
+    return 'errAuthAccountExistsDiffCred';
+  }
+  return 'errAuthGeneric';
 }
 
 export function suggestPasskeyLabel(userAgent = ''): string {
@@ -95,13 +115,7 @@ export function suggestPasskeyLabel(userAgent = ''): string {
   return 'Device Passkey';
 }
 
-export function getConnectedProviderIds(
-  providerData?: ReadonlyArray<{ providerId?: string | null }>
-): string[] {
-  if (!providerData) return [];
-  const unique = new Set<string>();
-  for (const entry of providerData) {
-    if (entry.providerId) unique.add(entry.providerId);
-  }
-  return Array.from(unique);
+export function getConnectedProviderIds(providerIds?: ReadonlyArray<string>): string[] {
+  if (!providerIds) return [];
+  return Array.from(new Set(providerIds.filter(Boolean)));
 }

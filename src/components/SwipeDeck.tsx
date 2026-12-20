@@ -185,7 +185,7 @@ const DeckCard: React.FC<DeckCardProps> = ({
           onSwipeDecision(listing, 'pass');
         }
       }}
-      className={`absolute inset-0 rounded-2xl overflow-hidden bg-[#14171D] border border-white/[0.1] shadow-2xl shadow-black/75 select-none will-change-transform ${
+      className={`absolute inset-0 rounded-2xl overflow-hidden bg-[#14171D] border border-white/[0.1] shadow-2xl shadow-black/75 select-none will-change-transform touch-pan-y touch-card ${
         isTop ? 'cursor-grab active:cursor-grabbing' : ''
       }`}
     >
