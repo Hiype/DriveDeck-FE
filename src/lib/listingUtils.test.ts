@@ -117,3 +117,35 @@ test('clampListingPayload enforces bounds and cleans empty categories', () => {
   ]);
   assert.equal(clamped.sourceUrl, 'https://mobile.de/123');
 });
+
+test('clampListingPayload preserves long titles, descriptions, images, and feature lists without caps', () => {
+  const longTitle = 'T'.repeat(500);
+  const longDescription = 'D'.repeat(12_000);
+  const images = Array.from({ length: 40 }, (_, i) => `https://example.com/${i + 1}.jpg`);
+  const features = Array.from({ length: 60 }, (_, i) => `Feature ${i + 1}`);
+
+  const clamped = clampListingPayload({
+    title: longTitle,
+    make: 'Audi',
+    model: 'RS6',
+    year: 2022,
+    price: 85000,
+    currency: 'EUR',
+    engineType: 'Petrol',
+    transmission: 'Automatic',
+    mileageKm: 12000,
+    color: 'Grey',
+    fuelConsumption: '11.5 L/100km',
+    description: longDescription,
+    images,
+    categorizedFeatures: [{ category: 'Equipment', items: features }],
+    sourceUrl: `https://example.com/${'a'.repeat(3000)}`,
+  });
+
+  assert.equal(clamped.title, longTitle);
+  assert.equal(clamped.description, longDescription);
+  assert.deepEqual(clamped.images, images);
+  assert.equal(clamped.categorizedFeatures[0].items.length, 60);
+  assert.equal(clamped.categorizedFeatures[0].items[59], 'Feature 60');
+  assert.equal(clamped.sourceUrl.length, 3020);
+});

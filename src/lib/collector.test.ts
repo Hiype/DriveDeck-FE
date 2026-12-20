@@ -16,12 +16,18 @@ import {
   parsePriceEur,
   parseYear,
 } from './collector/types';
-import { parseSsComDetailHtml, parseSsComIndexHtml } from './collector/parsers/ssCom';
+import {
+  extractSsComNextPageUrl,
+  isSsComListingInactive,
+  isSsComPerkuPrice,
+  parseSsComDetailHtml,
+  parseSsComIndexHtml,
+} from './collector/parsers/ssCom';
 import {
   extractDetailLinksFromCatalogHtml,
   parseStructuredListingsFromHtml,
 } from './collector/parsers/genericStructured';
-import { getCollectorSource } from './collector/sources';
+import { getCollectorSource, SS_COM_FULL_SCAN_URLS } from './collector/sources';
 import {
   hasPlusAccess,
   hasUltimateAccess,
@@ -125,6 +131,143 @@ describe('SS.COM programmatic HTML parser', () => {
     assert.equal(parsed.city, 'Rīga');
     assert.equal(parsed.powerKw, 110);
     assert.deepEqual(parsed.images, ['https://i.ss.com/gallery/1.800.jpg']);
+  });
+
+  it('discovers pagination links for full-catalog crawls', () => {
+    const first = `<a class="navi" href="/lv/transport/cars/page861.html">prev</a>
+      <a class="navi" rel="next" href="/lv/transport/cars/page2.html">next</a>`;
+    assert.equal(
+      extractSsComNextPageUrl(first, 'https://www.ss.com/lv/transport/cars/'),
+      'https://www.ss.com/lv/transport/cars/page2.html'
+    );
+    assert.equal(
+      extractSsComNextPageUrl(first, 'https://www.ss.com/lv/transport/cars/page2.html'),
+      null
+    );
+    const last = `<a class="navi" href="/lv/transport/cars/page860.html">prev</a>`;
+    assert.equal(
+      extractSsComNextPageUrl(last, 'https://www.ss.com/lv/transport/cars/page861.html'),
+      null
+    );
+  });
+
+  it('keeps every image, feature, title, and description value without truncation', () => {
+    const imagesHtml = Array.from(
+      { length: 20 },
+      (_, i) => `<a href="https://i.ss.com/gallery/${i + 1}.800.jpg">img</a>`
+    ).join('');
+    const featuresHtml = Array.from(
+      { length: 30 },
+      (_, i) =>
+        `<tr><td class="ads_opt_name">Feature ${i + 1}:</td><td class="ads_opt">ir</td></tr>`
+    ).join('');
+    const longModel = 'Model-' + 'X'.repeat(200);
+    const longDescription = 'D'.repeat(3000);
+
+    const detailHtml = `
+      <div id="msg_div_msg">
+        ${longDescription}
+        <table class="options_list">
+          <tr><td class="ads_opt_name">Marka:</td><td class="ads_opt" id="tdo_31">Volkswagen ${longModel}</td></tr>
+          <tr><td class="ads_opt_name">Izlaiduma gads:</td><td class="ads_opt" id="tdo_18">2019</td></tr>
+          <tr><td class="ads_opt_name">Motors:</td><td class="ads_opt" id="tdo_15">2.0 dīzelis</td></tr>
+          ${featuresHtml}
+        </table>
+      </div>
+      <span id="tdo_8">15 900 €</span>
+      <div class="pic_dv_thumbnail">${imagesHtml}</div>
+    `;
+
+    const parsed = parseSsComDetailHtml(detailHtml, 'https://www.ss.com/msg/lv/transport/cars/volkswagen/golf/abcd1.html');
+    assert.ok(parsed);
+    assert.equal(parsed.images.length, 20);
+    assert.equal(parsed.categorizedFeatures[0].items.length, 30);
+    assert.equal(parsed.description, longDescription);
+    assert.ok(parsed.title.length > 200);
+    assert.ok(parsed.title.includes(longModel));
+  });
+
+  it('skips pērku wanted ads and duplicate index rows with parse stats', () => {
+    assert.equal(isSsComPerkuPrice('Pērku'), true);
+    assert.equal(isSsComPerkuPrice('perku'), true);
+    assert.equal(isSsComPerkuPrice('PĒRKU'), true);
+    assert.equal(isSsComPerkuPrice('15 900 €'), false);
+    assert.equal(isSsComPerkuPrice(''), false);
+
+    const indexHtml = `
+      <table>
+        <tr id="tr_1">
+          <td class="msg2"><a class="am" href="/msg/lv/transport/cars/audi/a4/aaa111.html">Audi A4</a></td>
+          <td class="msga2-o">2019</td>
+          <td class="msga2-o">2.0D</td>
+          <td class="msga2-o">120 tūkst.</td>
+          <td class="msga2-r">15 900 €</td>
+        </tr>
+        <tr id="tr_2">
+          <td class="msg2"><a class="am" href="/msg/lv/transport/cars/audi/a4/bbb222.html">Pērku Audi A4</a></td>
+          <td class="msga2-o">2020</td>
+          <td class="msga2-r">Pērku</td>
+        </tr>
+        <tr id="tr_3">
+          <td class="msg2"><a class="am" href="/msg/lv/transport/cars/audi/a4/aaa111.html">Audi A4 duplicate</a></td>
+          <td class="msga2-o">2019</td>
+          <td class="msga2-r">15 900 €</td>
+        </tr>
+      </table>
+    `;
+    const stats = {};
+    const rows = parseSsComIndexHtml(indexHtml, 'https://www.ss.com/lv/transport/cars/audi/', stats);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].externalId, 'aaa111');
+    assert.equal(rows[0].priceEur, 15900);
+    assert.deepEqual(stats, { perkuSkipped: 1, duplicatesSkipped: 1 });
+  });
+
+  it('rejects archived and pērku detail pages', () => {
+    const activeHtml = `
+      <div id="msg_div_msg">Labā stāvoklī.
+        <table class="options_list">
+          <tr><td class="ads_opt_name">Marka:</td><td class="ads_opt" id="tdo_31">Audi A4</td></tr>
+        </table>
+      </div>
+      <span id="tdo_8">Pērku</span>
+    `;
+    assert.equal(
+      parseSsComDetailHtml(activeHtml, 'https://www.ss.com/msg/lv/transport/cars/audi/a4/aaa111.html'),
+      null
+    );
+
+    const archivedHtml = `
+      <html><body>
+        <div class="msg">Rādīšanas termiņš ir beidzies,&nbsp;sludinājums atrodas <b>arhīvā</b></div>
+        <span id="tdo_8">15 900 €</span>
+      </body></html>
+    `;
+    assert.equal(isSsComListingInactive(archivedHtml), true);
+    assert.equal(isSsComListingInactive('<script>Rādīšanas termiņš ir beidzies, sludinājums atrodas arhīvā</script>'), false);
+    assert.equal(isSsComListingInactive('<div id="msg_div_msg">Active listing</div>'), false);
+    assert.equal(
+      parseSsComDetailHtml(archivedHtml, 'https://www.ss.com/msg/lv/transport/cars/audi/a4/aaa111.html'),
+      null
+    );
+  });
+
+  it('exposes the complete ss.com maker and category full-scan catalog', () => {
+    const source = getCollectorSource('ss.com');
+    assert.ok(source);
+    const expectedSlugs = [
+      'alfa-romeo', 'audi', 'bmw', 'chevrolet', 'chrysler', 'citroen', 'cupra', 'dacia',
+      'dodge', 'fiat', 'ford', 'honda', 'hyundai', 'jaguar', 'jeep', 'kia', 'lancia',
+      'land-rover', 'lexus', 'mazda', 'mercedes', 'mini', 'mitsubishi', 'nissan', 'opel',
+      'peugeot', 'porsche', 'renault', 'saab', 'seat', 'skoda', 'subaru', 'suzuki', 'tesla',
+      'toyota', 'volkswagen', 'volvo', 'gaz', 'vaz', 'others', 'exclusive-cars',
+      'electric-cars', 'retro-cars', 'sport-cars', 'tuned-cars',
+    ];
+    assert.equal(SS_COM_FULL_SCAN_URLS.length, expectedSlugs.length);
+    assert.deepEqual(
+      source.fullScanUrls,
+      expectedSlugs.map((slug) => `https://www.ss.com/lv/transport/cars/${slug}/`)
+    );
   });
 });
 

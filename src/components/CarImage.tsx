@@ -6,6 +6,7 @@ interface CarImageProps {
   alt: string;
   className?: string;
   eager?: boolean;
+  fetchPriority?: 'high' | 'low' | 'auto';
 }
 
 export const CarImage: React.FC<CarImageProps> = ({
@@ -13,6 +14,7 @@ export const CarImage: React.FC<CarImageProps> = ({
   alt,
   className = '',
   eager = false,
+  fetchPriority,
 }) => {
   const [failed, setFailed] = useState(false);
 
@@ -41,6 +43,7 @@ export const CarImage: React.FC<CarImageProps> = ({
       onError={() => setFailed(true)}
       className={className}
       loading={eager ? 'eager' : 'lazy'}
+      fetchPriority={fetchPriority}
       decoding="async"
       draggable={false}
     />

@@ -63,6 +63,7 @@ export const CarDetailModal: React.FC<CarDetailModalProps> = ({
   if (!listing) return null;
 
   const images = listing.images.length > 0 ? listing.images : [''];
+  const isInactive = listing.isActive === false;
 
   return (
     <AnimatePresence>
@@ -85,14 +86,16 @@ export const CarDetailModal: React.FC<CarDetailModalProps> = ({
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: '100%', opacity: 0 }}
           transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-          className="relative z-10 w-full sm:max-w-3xl max-h-[92dvh] bg-[#14171D] border border-white/[0.1] rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl pb-safe sm:pb-0"
+          className={`relative z-10 w-full sm:max-w-3xl max-h-[92dvh] bg-[#14171D] border border-white/[0.1] rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl pb-safe sm:pb-0 ${
+            isInactive ? 'opacity-85' : ''
+          }`}
         >
           {/* Photo Header */}
           <div className="relative h-64 sm:h-80 bg-[#0B0D11] shrink-0">
             <CarImage
               src={images[photoIdx]}
               alt={listing.title}
-              className="w-full h-full object-cover"
+              className={`w-full h-full object-cover ${isInactive ? 'grayscale' : ''}`}
             />
             <div className="absolute inset-0 bg-gradient-to-t from-[#14171D] via-transparent to-black/60 pointer-events-none" />
 
@@ -105,13 +108,18 @@ export const CarDetailModal: React.FC<CarDetailModalProps> = ({
               <X className="w-5 h-5" />
             </button>
 
-            <div className="absolute top-4 left-4 flex items-center gap-3">
+            <div className="absolute top-4 left-4 flex flex-wrap items-center gap-2 sm:gap-3 pr-14">
               <span className="tabular-nums text-lg sm:text-xl font-bold text-white bg-black/60 px-3 py-1.5 rounded-xl backdrop-blur-sm">
                 {formatPrice(listing.price, listing.currency, t('priceOnRequest'))}
               </span>
               <span className="text-xs font-medium text-[#D1D5DB] bg-black/60 px-3 py-2 rounded-xl backdrop-blur-sm">
                 {tEngine(listing.engineType)}
               </span>
+              {isInactive && (
+                <span className="text-xs font-semibold text-rose-200 bg-rose-950/90 border border-rose-500/30 px-2.5 py-1.5 rounded-xl">
+                  Sold / removed
+                </span>
+              )}
             </div>
 
             {images.length > 1 && (

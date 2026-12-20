@@ -121,7 +121,7 @@ server {
 
 ## 6. "All cars" Market Catalog, Collector Container & Polar.sh Billing
 
-DriveDeck includes a separate **`collector`** Docker Compose service that keeps the Latvia car catalog updated every **6 hours** without putting background fetching load on the Next.js web container. It exposes zero public ports and coordinates with the app through PostgreSQL (`scraper_runs` + `LISTEN/NOTIFY`).
+DriveDeck includes a separate **`collector`** Docker Compose service that keeps the Latvia car catalog updated every **12 hours** without putting background fetching load on the Next.js web container. It exposes zero public ports and coordinates with the app through PostgreSQL (`scraper_runs` + `LISTEN/NOTIFY`).
 
 - **Programmatic first**: Parses SS.COM HTML tables and structured JSON-LD / HTML metadata across Latvia car sites and dealers (`ss.com`, `auto24.lv`, `mobile24.lv`, `mollerauto.lv`, `inchcape.lv`, `brcauto.eu`, `bravoauto.lv`, `longo.lv`) with **zero AI API calls**.
 - **Admin Panel**: Add your email(s) to `ADMIN_EMAILS` (comma-separated). Once signed in, an **Admin** link appears in the navigation bar (and Profile page) to inspect worker health, toggle sources, trigger immediate syncs, view run history, and override user plan tiers.

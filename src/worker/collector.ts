@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { asc, eq } from 'drizzle-orm';
+import { asc, count, desc, eq, or } from 'drizzle-orm';
 import { Client } from 'pg';
 import { ensureDatabaseReady, getDb, getPool, schema } from '@/src/db';
 import {
@@ -16,9 +16,27 @@ let isProcessingQueue = false;
 let shuttingDown = false;
 
 function resolveIntervalMs(): number {
-  const rawHours = Number(process.env.COLLECTOR_INTERVAL_HOURS || '6');
-  const clampedHours = Number.isFinite(rawHours) && rawHours >= 1 && rawHours <= 48 ? rawHours : 6;
+  const rawHours = Number(process.env.COLLECTOR_INTERVAL_HOURS || '12');
+  const clampedHours = Number.isFinite(rawHours) && rawHours >= 1 && rawHours <= 48 ? rawHours : 12;
   return clampedHours * 60 * 60 * 1000;
+}
+
+async function hasActiveOrQueuedRun(): Promise<boolean> {
+  const [existing] = await getDb()
+    .select({ id: schema.scraperRuns.id })
+    .from(schema.scraperRuns)
+    .where(or(eq(schema.scraperRuns.status, 'queued'), eq(schema.scraperRuns.status, 'running')))
+    .limit(1);
+  return Boolean(existing);
+}
+
+async function enqueueScheduledRunIfIdle(): Promise<void> {
+  if (await hasActiveOrQueuedRun()) {
+    console.log('[collector-worker] Skipping scheduled sync; a run is already queued or running.');
+    return;
+  }
+  await createScheduledRun();
+  await processQueuedRuns();
 }
 
 async function processQueuedRuns(): Promise<void> {
@@ -113,20 +131,30 @@ async function main(): Promise<void> {
     setTimeout(() => {
       void (async () => {
         try {
+          const [ssComCount] = await getDb()
+            .select({ total: count() })
+            .from(schema.marketListings)
+            .where(eq(schema.marketListings.sourceSlug, 'ss.com'));
+          const ssComCatalogEmpty = Number(ssComCount?.total ?? 0) === 0;
+
           const [lastCompleted] = await getDb()
             .select({ finishedAt: schema.scraperRuns.finishedAt })
             .from(schema.scraperRuns)
             .where(eq(schema.scraperRuns.status, 'completed'))
-            .orderBy(asc(schema.scraperRuns.finishedAt))
+            .orderBy(desc(schema.scraperRuns.finishedAt))
             .limit(1);
 
           const ageMs = lastCompleted?.finishedAt
             ? Date.now() - lastCompleted.finishedAt.getTime()
             : Infinity;
 
-          if (ageMs >= intervalMs) {
-            await createScheduledRun();
-            await processQueuedRuns();
+          if (ssComCatalogEmpty || ageMs >= intervalMs) {
+            if (ssComCatalogEmpty) {
+              console.log(
+                '[collector-worker] SS.COM catalog is empty; queuing initial full catalog crawl.'
+              );
+            }
+            await enqueueScheduledRunIfIdle();
           }
         } catch (err) {
           console.error('[collector-worker] Initial schedule check failed:', err);
@@ -137,8 +165,7 @@ async function main(): Promise<void> {
     scheduleTimer = setInterval(() => {
       void (async () => {
         try {
-          await createScheduledRun();
-          await processQueuedRuns();
+          await enqueueScheduledRunIfIdle();
         } catch (err) {
           console.error('[collector-worker] Scheduled sync enqueue failed:', err);
         }

@@ -487,6 +487,7 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
           {filteredAndSorted.map((car) => {
             const myDecision = votesByListing[car.id]?.decision;
             const isWant = myDecision === 'want';
+            const isInactive = car.isActive === false;
             return (
               <motion.button
                 key={car.id}
@@ -497,13 +498,15 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
                   isWant
                     ? 'bg-[#181B22] border-amber-500/45 hover:border-amber-400/70'
                     : 'bg-[#14171D] border-white/[0.08] hover:border-white/[0.16]'
-                }`}
+                } ${isInactive ? 'opacity-70' : ''}`}
               >
                 <div className="relative aspect-[16/10] w-full bg-[#0B0D11] overflow-hidden">
                   <CarImage
                     src={car.images[0]}
                     alt={car.title}
-                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                    className={`w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 ${
+                      isInactive ? 'grayscale' : ''
+                    }`}
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-black/50 pointer-events-none" />
 
@@ -517,12 +520,19 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
                       </div>
                     </div>
 
-                    {isWant && (
-                      <div className="flex items-center gap-1 bg-amber-500 text-[#0B0D11] px-2.5 py-1 rounded-lg text-xs font-bold shadow">
-                        <Star className="w-3.5 h-3.5 fill-[#0B0D11]" />
-                        <span>{t('topPick')}</span>
-                      </div>
-                    )}
+                    <div className="flex flex-col items-end gap-1.5">
+                      {isInactive && (
+                        <div className="flex items-center gap-1 bg-rose-950/90 border border-rose-500/30 text-rose-200 px-2.5 py-1 rounded-lg text-xs font-semibold shadow">
+                          Sold / removed
+                        </div>
+                      )}
+                      {isWant && (
+                        <div className="flex items-center gap-1 bg-amber-500 text-[#0B0D11] px-2.5 py-1 rounded-lg text-xs font-bold shadow">
+                          <Star className="w-3.5 h-3.5 fill-[#0B0D11]" />
+                          <span>{t('topPick')}</span>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
 

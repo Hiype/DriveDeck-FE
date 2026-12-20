@@ -13,16 +13,14 @@ const VALID_TRANS = new Set<TransmissionType>(['Automatic', 'Manual']);
 
 export function clampListingPayload(draft: ScrapedListingDraft) {
   const images = (draft.images || [])
-    .filter((u) => typeof u === 'string' && u.trim().length > 0 && u.length <= 2000)
-    .map((u) => u.trim())
-    .slice(0, 20);
+    .filter((u) => typeof u === 'string' && u.trim().length > 0)
+    .map((u) => u.trim());
 
   const categorizedFeatures = (draft.categorizedFeatures || [])
     .filter((g) => g && g.category && Array.isArray(g.items) && g.items.length > 0)
-    .slice(0, 15)
     .map((g) => ({
-      category: String(g.category).trim().slice(0, 48),
-      items: g.items.map((i) => String(i).trim().slice(0, 80)).filter(Boolean).slice(0, 20),
+      category: String(g.category).trim(),
+      items: g.items.map((i) => String(i).trim()).filter(Boolean),
     }))
     .filter((g) => g.category.length > 0 && g.items.length > 0);
 
@@ -31,21 +29,21 @@ export function clampListingPayload(draft: ScrapedListingDraft) {
   const mileageKm = Math.min(5000000, Math.max(0, Math.round(Number(draft.mileageKm) || 0)));
 
   return {
-    title: (draft.title || 'Untitled Vehicle').trim().slice(0, 180) || 'Untitled Vehicle',
-    make: (draft.make || '').trim().slice(0, 80),
-    model: (draft.model || '').trim().slice(0, 80),
+    title: (draft.title || 'Untitled Vehicle').trim() || 'Untitled Vehicle',
+    make: (draft.make || '').trim(),
+    model: (draft.model || '').trim(),
     year,
     price,
-    currency: (draft.currency || 'EUR').trim().slice(0, 12) || 'EUR',
+    currency: (draft.currency || 'EUR').trim() || 'EUR',
     engineType: VALID_ENGINES.has(draft.engineType) ? draft.engineType : ('Other' as const),
     transmission: VALID_TRANS.has(draft.transmission) ? draft.transmission : ('Automatic' as const),
     mileageKm,
-    color: (draft.color || 'Unspecified').trim().slice(0, 60) || 'Unspecified',
-    fuelConsumption: (draft.fuelConsumption || 'Not listed').trim().slice(0, 80) || 'Not listed',
-    description: (draft.description || '').trim().slice(0, 5000),
+    color: (draft.color || 'Unspecified').trim() || 'Unspecified',
+    fuelConsumption: (draft.fuelConsumption || 'Not listed').trim() || 'Not listed',
+    description: (draft.description || '').trim(),
     images,
     categorizedFeatures,
-    sourceUrl: (draft.sourceUrl || '').trim().slice(0, 2000),
+    sourceUrl: (draft.sourceUrl || '').trim(),
   };
 }
 

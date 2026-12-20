@@ -316,6 +316,7 @@ export function mapMarketListingRow(row: {
   isActive: boolean;
   firstSeenAt: Date;
   lastSeenAt: Date;
+  removedAt?: Date | null;
   userDecision?: VoteDecision | null;
   userVotedAt?: Date | null;
 }): MarketListing {
@@ -350,6 +351,7 @@ export function mapMarketListingRow(row: {
     isActive: row.isActive,
     firstSeenAt: row.firstSeenAt.toISOString(),
     lastSeenAt: row.lastSeenAt.toISOString(),
+    removedAt: row.removedAt ? row.removedAt.toISOString() : null,
     userDecision: row.userDecision ?? null,
     userVotedAt: row.userVotedAt ? row.userVotedAt.toISOString() : null,
   };

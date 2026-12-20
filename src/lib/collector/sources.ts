@@ -1,15 +1,66 @@
 import type { CollectorSourceDefinition } from './types';
 
+const SS_COM_CATALOG_SLUGS = [
+  // Makes
+  'alfa-romeo',
+  'audi',
+  'bmw',
+  'chevrolet',
+  'chrysler',
+  'citroen',
+  'cupra',
+  'dacia',
+  'dodge',
+  'fiat',
+  'ford',
+  'honda',
+  'hyundai',
+  'jaguar',
+  'jeep',
+  'kia',
+  'lancia',
+  'land-rover',
+  'lexus',
+  'mazda',
+  'mercedes',
+  'mini',
+  'mitsubishi',
+  'nissan',
+  'opel',
+  'peugeot',
+  'porsche',
+  'renault',
+  'saab',
+  'seat',
+  'skoda',
+  'subaru',
+  'suzuki',
+  'tesla',
+  'toyota',
+  'volkswagen',
+  'volvo',
+  'gaz',
+  'vaz',
+  // Other + special category pages
+  'others',
+  'exclusive-cars',
+  'electric-cars',
+  'retro-cars',
+  'sport-cars',
+  'tuned-cars',
+] as const;
+
+export const SS_COM_FULL_SCAN_URLS = SS_COM_CATALOG_SLUGS.map(
+  (slug) => `https://www.ss.com/lv/transport/cars/${slug}/`
+);
+
 export const LATVIA_COLLECTOR_SOURCES: CollectorSourceDefinition[] = [
   {
     slug: 'ss.com',
     displayName: 'SS.COM',
     baseUrl: 'https://www.ss.com/lv/transport/cars/',
-    seedUrls: [
-      'https://www.ss.com/lv/transport/cars/today/',
-      'https://www.ss.com/lv/transport/cars/today/page2.html',
-      'https://www.ss.com/lv/transport/cars/today/page3.html',
-    ],
+    seedUrls: ['https://www.ss.com/lv/transport/cars/today/'],
+    fullScanUrls: SS_COM_FULL_SCAN_URLS,
     allowedHosts: ['ss.com', 'ss.lv', 'i.ss.com', 'i.ss.lv'],
     category: 'classifieds',
     extractionMode: 'html',

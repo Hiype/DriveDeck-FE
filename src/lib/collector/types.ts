@@ -13,6 +13,11 @@ export interface CollectorSourceDefinition {
   displayName: string;
   baseUrl: string;
   seedUrls: string[];
+  /**
+   * Complete set of entry pages that together cover the source's entire catalog.
+   * When present, full sweeps start from every entry page and follow pagination.
+   */
+  fullScanUrls?: string[];
   allowedHosts: string[];
   category: MarketSourceCategory;
   extractionMode: ExtractionMode;
@@ -48,11 +53,40 @@ export interface ParsedMarketListing {
   description: string;
 }
 
+export interface CollectorProgressStats {
+  currentEntry?: string;
+  entryComplete?: boolean;
+  entriesDone: number;
+  entriesTotal: number;
+  indexPages: number;
+  indexed: number;
+  unique: number;
+  ingested: number;
+  duplicateSkipped: number;
+  perkuSkipped: number;
+  inactiveSkipped: number;
+  invalidSkipped: number;
+  fetchErrors: number;
+  indexErrors: number;
+}
+
+export interface CollectSourceOptions {
+  fullScan?: boolean;
+  onBatch?: (batch: ParsedMarketListing[]) => Promise<void>;
+  onProgress?: (stats: CollectorProgressStats) => void;
+  progressIntervalMs?: number;
+}
+
 export interface SourceCollectionResult {
   sourceSlug: string;
+  /** Listings collected in memory. Empty when everything was streamed via onBatch. */
   fetched: ParsedMarketListing[];
+  /** Total number of parsed listings, including batches already persisted via onBatch. */
+  fetchedCount?: number;
   completeScan: boolean;
   error?: string;
+  scanStartedAt?: Date;
+  progress?: CollectorProgressStats;
 }
 
 export function normalizeSafeHttpUrl(rawUrl: string, base?: string): string | null {
@@ -95,7 +129,9 @@ export function computeCanonicalUrlHash(urlStr: string): string {
 
 export function cleanText(value: string | undefined | null, maxLen = 400): string {
   if (!value) return '';
-  return value.replace(/\s+/g, ' ').trim().slice(0, maxLen);
+  const cleaned = value.replace(/\s+/g, ' ').trim();
+  if (!Number.isFinite(maxLen)) return cleaned;
+  return cleaned.slice(0, maxLen);
 }
 
 export function parseNumericInt(raw: string | undefined | null): number {
@@ -294,7 +330,7 @@ export function normalizeVin(raw: string | undefined | null): string | null {
   return null;
 }
 
-export function dedupeImages(urls: string[], maxCount = 12): string[] {
+export function dedupeImages(urls: string[], maxCount?: number): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const url of urls) {
@@ -303,7 +339,7 @@ export function dedupeImages(urls: string[], maxCount = 12): string[] {
     if (/logo|icon|sprite|placeholder|favicon|avatar/i.test(safe)) continue;
     seen.add(safe);
     out.push(safe);
-    if (out.length >= maxCount) break;
+    if (typeof maxCount === 'number' && out.length >= maxCount) break;
   }
   return out;
 }

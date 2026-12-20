@@ -314,6 +314,10 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
 
   const handleSendToGroup = async (groupId: string) => {
     if (!sendCar) return;
+    if (sendCar.isActive === false) {
+      onNotify('This listing is sold or removed and can no longer be sent to a group.');
+      return;
+    }
     setSendingGroupId(groupId);
     try {
       await sendMarketListingToGroup(sendCar.id, groupId);
@@ -356,23 +360,16 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5 space-y-5">
-      {/* Visually distinct cool-cyan All cars header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-sky-400/20">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.08]">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-300 shrink-0">
-            <Globe className="w-5 h-5" />
-          </div>
+          <Globe className="w-5 h-5 text-[#8B95A5] shrink-0" aria-hidden="true" />
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="font-[var(--font-display)] text-xl sm:text-2xl font-bold text-[#F4F5F7] truncate">
-                All cars
-              </h1>
-              <span className="text-xs font-medium text-sky-300 shrink-0">
-                Latvia · {!paywallEnabled ? 'Free' : hasUltimate ? 'Ultimate' : 'Plus'}
-              </span>
+              <h1 className="text-xl sm:text-2xl font-semibold text-[#F4F5F7] truncate">All cars</h1>
+              <span className="text-xs text-[#8B95A5] shrink-0">Latvia</span>
             </div>
-            <p className="text-xs text-[#9AA3B2] tabular-nums">
-              {totalRemaining.toLocaleString('en-US')} cars waiting to swipe · updated every 6 hours
+            <p className="text-xs text-[#8B95A5] tabular-nums">
+              {totalRemaining.toLocaleString('en-US')} cars waiting to swipe
             </p>
           </div>
         </div>
@@ -457,7 +454,7 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
             <p className="text-sm text-[#A1A8B3]">
               {activeFilterCount > 0
                 ? 'No more cars match your current filters. Adjust your filters to see more.'
-                : 'New cars arrive every 6 hours. Check your Liked list to compare your top picks.'}
+                : 'New cars arrive every 12 hours. Check your Liked list to compare your top picks.'}
             </p>
             <div className="flex flex-wrap justify-center gap-2.5 pt-1">
               {activeFilterCount > 0 && (
@@ -631,14 +628,22 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
       {/* Car Detail Modal */}
       {detailCar && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs p-0 sm:p-4">
-          <div className="w-full max-w-2xl max-h-[90dvh] bg-[#10141C] border border-white/[0.1] rounded-t-3xl sm:rounded-2xl overflow-hidden flex flex-col pb-safe sm:pb-0">
+          {(() => {
+            const detailInactive = detailCar.isActive === false;
+            return (
+          <div className={`w-full max-w-2xl max-h-[90dvh] bg-[#10141C] border border-white/[0.1] rounded-t-3xl sm:rounded-2xl overflow-hidden flex flex-col pb-safe sm:pb-0 ${detailInactive ? 'opacity-80' : ''}`}>
             <div className="relative h-64 sm:h-72 bg-[#0B0D11] shrink-0">
               <CarImage
                 src={detailCar.images[0]}
                 alt={detailCar.title}
-                className="w-full h-full object-cover"
+                className={`w-full h-full object-cover ${detailInactive ? 'grayscale' : ''}`}
                 eager
               />
+              {detailInactive && (
+                <span className="absolute top-3 left-3 text-xs font-semibold text-rose-200 bg-rose-950/90 border border-rose-500/30 px-2.5 py-1 rounded-lg">
+                  Sold / removed
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => setDetailCar(null)}
@@ -657,7 +662,6 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
                   <p className="text-xs text-sky-300 mt-0.5">
                     {detailCar.sourceName}
                     {detailCar.city ? ` · ${detailCar.city}` : ''}
-                    {!detailCar.isActive ? ' · No longer listed' : ''}
                   </p>
                 </div>
                 <div className="text-right shrink-0">
@@ -704,12 +708,14 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
                 {memberships.length > 0 && (
                   <button
                     type="button"
+                    disabled={detailInactive}
                     onClick={() => {
+                      if (detailInactive) return;
                       const target = detailCar;
                       setDetailCar(null);
                       setSendCar(target);
                     }}
-                    className="min-h-[42px] px-4 rounded-xl bg-sky-400 hover:bg-sky-300 text-[#07131D] text-xs font-bold inline-flex items-center gap-2"
+                    className="min-h-[42px] px-4 rounded-xl bg-sky-400 hover:bg-sky-300 text-[#07131D] text-xs font-bold inline-flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-sky-400"
                   >
                     <Send className="w-4 h-4" />
                     <span>Send to my group</span>
@@ -727,6 +733,8 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
               </div>
             </div>
           </div>
+            );
+          })()}
         </div>
       )}
 
@@ -756,9 +764,9 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
                 <button
                   key={group.groupId}
                   type="button"
-                  disabled={sendingGroupId !== null}
+                  disabled={sendingGroupId !== null || sendCar.isActive === false}
                   onClick={() => void handleSendToGroup(group.groupId)}
-                  className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#181E28] hover:bg-[#202836] border border-white/[0.08] flex items-center justify-between text-sm text-[#F4F5F7] transition-colors"
+                  className="w-full min-h-[46px] px-3.5 rounded-xl bg-[#181E28] hover:bg-[#202836] border border-white/[0.08] flex items-center justify-between text-sm text-[#F4F5F7] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <span className="truncate">{group.groupName}</span>
                   {sendingGroupId === group.groupId ? (
@@ -910,18 +918,23 @@ const ShortlistCard: React.FC<ShortlistCardProps> = ({
   onSend,
 }) => {
   const isWant = car.userDecision === 'want';
+  const isInactive = car.isActive === false;
   return (
     <article
       className={`rounded-2xl overflow-hidden border bg-[#12161E] flex flex-col ${
         isWant ? 'border-amber-400/35' : 'border-white/[0.08]'
-      }`}
+      } ${isInactive ? 'opacity-75' : ''}`}
     >
       <button type="button" onClick={onOpenDetail} className="relative h-44 bg-[#0B0D11] text-left">
-        <CarImage src={car.images[0]} alt={car.title} className="w-full h-full object-cover" />
+        <CarImage
+          src={car.images[0]}
+          alt={car.title}
+          className={`w-full h-full object-cover ${isInactive ? 'grayscale' : ''}`}
+        />
         <span className="absolute bottom-2 left-2 text-[11px] font-medium text-white bg-black/60 px-2 py-0.5 rounded-md">
           {car.sourceName}
         </span>
-        {!car.isActive && (
+        {isInactive && (
           <span className="absolute top-2 right-2 text-[11px] font-semibold text-rose-200 bg-rose-950/90 border border-rose-500/30 px-2 py-0.5 rounded-md">
             Sold / removed
           </span>
@@ -960,8 +973,10 @@ const ShortlistCard: React.FC<ShortlistCardProps> = ({
           {hasGroups && (
             <button
               type="button"
+              disabled={isInactive}
               onClick={onSend}
-              className="flex-1 min-h-[36px] px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors"
+              title={isInactive ? 'Sold / removed — cannot send to a group' : undefined}
+              className="flex-1 min-h-[36px] px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-sky-500/15"
             >
               <Send className="w-3.5 h-3.5" />
               <span>Send</span>

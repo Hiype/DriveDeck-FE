@@ -87,7 +87,7 @@ export const AllCarsPaywall: React.FC<AllCarsPaywallProps> = ({
           </div>
 
           <p className="text-sm sm:text-base text-[#A1A8B3] leading-relaxed max-w-xl mx-auto">
-            Browse cars from across Latvia in one clean swipe deck — refreshed every 6 hours from{' '}
+            Browse cars from across Latvia in one clean swipe deck — refreshed every 12 hours from{' '}
             {sourcesCount} major car sites and dealers. Save your favorites, keep top picks at the
             top, and send winners straight to your shared group.
           </p>
@@ -140,7 +140,7 @@ export const AllCarsPaywall: React.FC<AllCarsPaywallProps> = ({
             </li>
             <li className="flex items-start gap-3">
               <Check className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
-              <span>Fresh cars added automatically every 6 hours</span>
+              <span>Fresh cars added automatically every 12 hours</span>
             </li>
             <li className="flex items-start gap-3">
               <Heart className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />

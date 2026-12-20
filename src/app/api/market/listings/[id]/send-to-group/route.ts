@@ -50,6 +50,15 @@ export async function POST(
     return NextResponse.json({ error: 'Car listing not found.' }, { status: 404 });
   }
 
+  if (!marketRow.isActive) {
+    return NextResponse.json(
+      {
+        error: 'This listing is sold or removed and can no longer be sent to a group.',
+      },
+      { status: 409 }
+    );
+  }
+
   const newListingId = `car_${crypto.randomBytes(8).toString('hex')}`;
   const now = new Date();
 
@@ -71,6 +80,9 @@ export async function POST(
     images: marketRow.images,
     categorizedFeatures: marketRow.categorizedFeatures,
     sourceUrl: marketRow.sourceUrl,
+    sourceMarketListingId: marketRow.id,
+    isActive: true,
+    removedAt: null,
     addedBy: guard.user.id,
     addedByName: guard.user.name,
     voteScore: 0,

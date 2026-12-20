@@ -12,8 +12,8 @@ export async function GET(req: Request) {
 
   const db = getDb();
   const intervalHours = (() => {
-    const raw = Number(process.env.COLLECTOR_INTERVAL_HOURS || '6');
-    return Number.isFinite(raw) && raw >= 1 && raw <= 48 ? raw : 6;
+    const raw = Number(process.env.COLLECTOR_INTERVAL_HOURS || '12');
+    return Number.isFinite(raw) && raw >= 1 && raw <= 48 ? raw : 12;
   })();
 
   const [[activeCarsRow], [totalCarsRow], [usersRow], [heartbeatRow], sourceRows, runRows] =

@@ -187,6 +187,12 @@ export const listings = pgTable(
       .notNull()
       .default([]),
     sourceUrl: text('source_url').notNull().default(''),
+    sourceMarketListingId: text('source_market_listing_id').references(
+      () => marketListings.id,
+      { onDelete: 'set null' }
+    ),
+    isActive: boolean('is_active').notNull().default(true),
+    removedAt: timestamp('removed_at', { withTimezone: true }),
     addedBy: text('added_by').references(() => user.id, { onDelete: 'set null' }),
     addedByName: text('added_by_name').notNull().default('Driver'),
     voteScore: integer('vote_score').notNull().default(0),
@@ -196,7 +202,10 @@ export const listings = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index('listings_group_created_idx').on(table.groupId, table.createdAt)]
+  (table) => [
+    index('listings_group_created_idx').on(table.groupId, table.createdAt),
+    index('listings_source_market_listing_idx').on(table.sourceMarketListingId),
+  ]
 );
 
 export const votes = pgTable(

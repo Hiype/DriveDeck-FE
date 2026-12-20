@@ -35,6 +35,9 @@ export interface CarListing {
   images: string[];
   categorizedFeatures: CategorizedFeatureGroup[];
   sourceUrl: string;
+  sourceMarketListingId?: string | null;
+  isActive?: boolean;
+  removedAt?: unknown;
   addedBy: string;
   addedByName: string;
   voteScore: number;
@@ -183,6 +186,7 @@ export interface MarketListing {
   isActive: boolean;
   firstSeenAt: string;
   lastSeenAt: string;
+  removedAt?: string | null;
   userDecision?: VoteDecision | null;
   userVotedAt?: string | null;
 }

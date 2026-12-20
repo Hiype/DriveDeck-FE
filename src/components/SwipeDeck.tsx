@@ -21,6 +21,7 @@ import {
 import type { CarListing, ListingVote, VoteDecision } from '../types';
 import { formatPrice, sortLeaderboard } from '../lib/deckUtils';
 import { CarImage } from './CarImage';
+import { useDeckImagePreload } from './useDeckImagePreload';
 import { useI18n } from '../i18n';
 
 interface SwipeDeckProps {
@@ -40,6 +41,8 @@ interface DeckCardProps {
   listing: CarListing;
   stackIndex: number;
   variants: ReturnType<typeof createStackVariants>;
+  photoIdx: number;
+  onPhotoIdxChange: (idx: number) => void;
   onSwipeDecision: (listing: CarListing, decision: VoteDecision) => void;
   onOpenDetail: () => void;
 }
@@ -124,19 +127,17 @@ const DeckCard: React.FC<DeckCardProps> = ({
   listing,
   stackIndex,
   variants,
+  photoIdx,
+  onPhotoIdxChange,
   onSwipeDecision,
   onOpenDetail,
 }) => {
   const { t, tEngine, tTransmission } = useI18n();
-  const [photoIdx, setPhotoIdx] = useState(0);
   const draggingRef = useRef(false);
   const isTop = stackIndex === 0;
 
   const images = listing.images.length > 0 ? listing.images : [''];
-
-  useEffect(() => {
-    setPhotoIdx(0);
-  }, [listing.id]);
+  const safeIdx = Math.min(Math.max(photoIdx, 0), images.length - 1);
 
   const x = useMotionValue(0);
   const rotate = useTransform(x, [-260, 0, 260], [-11, 0, 11]);
@@ -148,9 +149,9 @@ const DeckCard: React.FC<DeckCardProps> = ({
     const rect = e.currentTarget.getBoundingClientRect();
     const relX = (e.clientX - rect.left) / rect.width;
     if (relX < 0.35 && images.length > 1) {
-      setPhotoIdx((i) => (i > 0 ? i - 1 : images.length - 1));
+      onPhotoIdxChange(safeIdx > 0 ? safeIdx - 1 : images.length - 1);
     } else if (relX > 0.65 && images.length > 1) {
-      setPhotoIdx((i) => (i < images.length - 1 ? i + 1 : 0));
+      onPhotoIdxChange(safeIdx < images.length - 1 ? safeIdx + 1 : 0);
     } else {
       onOpenDetail();
     }
@@ -191,9 +192,10 @@ const DeckCard: React.FC<DeckCardProps> = ({
     >
       <div onClick={handlePhotoZoneClick} className="relative w-full h-full">
         <CarImage
-          src={images[photoIdx]}
+          src={images[safeIdx]}
           alt={listing.title}
-          eager={stackIndex <= 1}
+          eager={stackIndex <= 2}
+          fetchPriority={isTop ? 'high' : 'auto'}
           className="w-full h-full object-cover pointer-events-none"
         />
 
@@ -208,7 +210,7 @@ const DeckCard: React.FC<DeckCardProps> = ({
                 >
                   <div
                     className={`h-full rounded-full transition-all duration-150 ${
-                      idx === photoIdx ? 'bg-white w-full' : idx < photoIdx ? 'bg-white/70 w-full' : 'w-0'
+                      idx === safeIdx ? 'bg-white w-full' : idx < safeIdx ? 'bg-white/70 w-full' : 'w-0'
                     }`}
                   />
                 </div>
@@ -228,7 +230,7 @@ const DeckCard: React.FC<DeckCardProps> = ({
 
             {images.length > 1 && (
               <span className="tabular-nums font-mono text-xs text-white/90 bg-black/60 px-2 py-1 rounded-lg">
-                {photoIdx + 1}/{images.length}
+                {safeIdx + 1}/{images.length}
               </span>
             )}
           </div>
@@ -241,7 +243,7 @@ const DeckCard: React.FC<DeckCardProps> = ({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setPhotoIdx((i) => (i > 0 ? i - 1 : images.length - 1));
+                onPhotoIdxChange(safeIdx > 0 ? safeIdx - 1 : images.length - 1);
               }}
               className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-black/55 hover:bg-black/80 text-white transition-colors"
               aria-label={t('prevPhoto')}
@@ -252,7 +254,7 @@ const DeckCard: React.FC<DeckCardProps> = ({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setPhotoIdx((i) => (i < images.length - 1 ? i + 1 : 0));
+                onPhotoIdxChange(safeIdx < images.length - 1 ? safeIdx + 1 : 0);
               }}
               className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-black/55 hover:bg-black/80 text-white transition-colors"
               aria-label={t('nextPhoto')}
@@ -331,7 +333,7 @@ export const SwipeDeck: React.FC<SwipeDeckProps> = ({
   const [wantBurstKey, setWantBurstKey] = useState<number | null>(null);
   const exitDirsRef = useRef<Record<string, VoteDecision>>({});
   const stackVariants = useMemo(() => createStackVariants(exitDirsRef), []);
-  const preloadedUrlsRef = useRef<Set<string>>(new Set());
+  const [topPhotoIdx, setTopPhotoIdx] = useState(0);
 
   useEffect(() => {
     setOptimisticVotes((prev) => {
@@ -356,32 +358,40 @@ export const SwipeDeck: React.FC<SwipeDeckProps> = ({
   }, [wantBurstKey]);
 
   const deck = useMemo(() => {
+    const activeListings = listings.filter((l) => l.isActive !== false);
     if (reviewAllMode) {
-      return listings.filter((l) => !dismissedIds.includes(l.id));
+      return activeListings.filter((l) => !dismissedIds.includes(l.id));
     }
-    return listings.filter((l) => !votesByListing[l.id] && !optimisticVotes[l.id]);
+    return activeListings.filter((l) => !votesByListing[l.id] && !optimisticVotes[l.id]);
   }, [listings, votesByListing, optimisticVotes, reviewAllMode, dismissedIds]);
 
   const currentCar = deck[0];
   const visibleCards = useMemo(() => deck.slice(0, 3), [deck]);
 
   useEffect(() => {
-    const urlsToWarm: string[] = [];
-    deck.slice(0, 2).forEach((car) => {
-      car.images.forEach((u) => urlsToWarm.push(u));
-    });
-    deck.slice(2, 5).forEach((car) => {
-      if (car.images[0]) urlsToWarm.push(car.images[0]);
-    });
+    setTopPhotoIdx(0);
+  }, [currentCar?.id]);
 
-    for (const url of urlsToWarm) {
-      if (!url || preloadedUrlsRef.current.has(url)) continue;
-      preloadedUrlsRef.current.add(url);
-      const img = new Image();
-      img.referrerPolicy = 'no-referrer';
-      img.src = url;
-    }
-  }, [deck]);
+  // Near-term deck window fed to the image preloader.
+  const preloadCards = useMemo(
+    () => deck.slice(0, 6).map((car) => ({ id: car.id, images: car.images })),
+    [deck]
+  );
+  const recentPreloadCards = useMemo(() => {
+    const byId = new Map(listings.map((car) => [car.id, car] as const));
+    return historyIds
+      .slice(-2)
+      .reverse()
+      .map((id) => byId.get(id))
+      .filter((car): car is CarListing => Boolean(car))
+      .map((car) => ({ id: car.id, images: car.images }));
+  }, [historyIds, listings]);
+
+  useDeckImagePreload({
+    cards: preloadCards,
+    recentCards: recentPreloadCards,
+    activePhotoIdx: topPhotoIdx,
+  });
 
   const sortedLeaders = useMemo(
     () => sortLeaderboard(listings, votesByListing, optimisticVotes, 5),
@@ -534,6 +544,8 @@ export const SwipeDeck: React.FC<SwipeDeckProps> = ({
                         listing={car}
                         stackIndex={stackIndex}
                         variants={stackVariants}
+                        photoIdx={stackIndex === 0 ? topPhotoIdx : 0}
+                        onPhotoIdxChange={setTopPhotoIdx}
                         onSwipeDecision={handleDecision}
                         onOpenDetail={() => onOpenDetail(car)}
                       />
@@ -732,18 +744,21 @@ export const SwipeDeck: React.FC<SwipeDeckProps> = ({
               {sortedLeaders.map((car) => {
                 const myWant =
                   (optimisticVotes[car.id] ?? votesByListing[car.id]?.decision) === 'want';
+                const isInactive = car.isActive === false;
                 return (
                   <button
                     key={car.id}
                     type="button"
                     onClick={() => onOpenDetail(car)}
-                    className="w-full py-3 flex items-center gap-3.5 text-left hover:bg-white/[0.03] px-2 -mx-2 rounded-xl transition-colors"
+                    className={`w-full py-3 flex items-center gap-3.5 text-left hover:bg-white/[0.03] px-2 -mx-2 rounded-xl transition-colors ${
+                      isInactive ? 'opacity-60' : ''
+                    }`}
                   >
                     <div className="w-16 h-12 rounded-lg overflow-hidden bg-[#14171D] shrink-0">
                       <CarImage
                         src={car.images[0]}
                         alt={car.title}
-                        className="w-full h-full object-cover"
+                        className={`w-full h-full object-cover ${isInactive ? 'grayscale' : ''}`}
                       />
                     </div>
                     <div className="min-w-0 flex-1">
@@ -754,6 +769,11 @@ export const SwipeDeck: React.FC<SwipeDeckProps> = ({
                         <p className="text-sm font-medium text-[#F4F5F7] truncate">
                           {car.title}
                         </p>
+                        {isInactive && (
+                          <span className="text-[10px] font-semibold text-rose-200 bg-rose-950/90 border border-rose-500/30 px-1.5 py-0.5 rounded shrink-0">
+                            Sold / removed
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-[#A1A8B3] tabular-nums mt-0.5">
                         {formatPrice(car.price, car.currency, t('priceOnRequest'))} · {tEngine(car.engineType)}

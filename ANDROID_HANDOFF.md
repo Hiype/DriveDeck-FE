@@ -18,7 +18,7 @@ Complete specification extracted from the DriveDeck Next.js web app so a new **A
 - **Email (Support, Privacy, Legal):** `kristians.murmanis.km7@gmail.com`
 - **Hosted Legal Page:** `<BASE_URL>/legal` (public, no login required; covers Operator Notice, GDPR Arts. 12–22, EU Consumer Rights Directive 2011/83/EU, Digital Content Directive 2019/770, Latvian *DVI* `https://www.dvi.gov.lv` and *PTAC* `https://www.ptac.gov.lv`, Cookies & Storage).
 - **Current Billing Status:** **FREE / Paywall Disabled** (`PAYWALL_ENABLED="false"` in all `.env*` files). All signed-in users currently receive `effectiveTier: "ultimate"` and `paywallEnabled: false`, unlocking both **All cars** swiping and full multi-metric filters with no payment UI shown. Polar.sh code remains dormant in the backend so billing can be enabled later simply by setting `PAYWALL_ENABLED="true"` and Polar env keys.
-- **Consumer Copy Rule:** Never use technical jargon like *"scrape"*, *"scraper"*, *"crawler"*, *"bot"*, or *"parsed"* in user-facing UI strings (say *"refreshed every 6 hours from 8 Latvian car sites and dealers"* or *"read car details automatically"*).
+- **Consumer Copy Rule:** Never use technical jargon like *"scrape"*, *"scraper"*, *"crawler"*, *"bot"*, or *"parsed"* in user-facing UI strings (say *"refreshed every 12 hours from 8 Latvian car sites and dealers"* or *"read car details automatically"*).
 
 ### Active Latvian Market Sources (8)
 | Slug | Display Name |

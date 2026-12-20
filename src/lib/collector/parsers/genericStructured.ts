@@ -218,7 +218,7 @@ function convertJsonLdNode(
     60
   );
   const model = cleanText(node.model, 60);
-  const rawName = cleanText(node.name, 140);
+  const rawName = cleanText(node.name, Number.POSITIVE_INFINITY);
   const year = parseYear(node.vehicleModelDate || node.modelDate || node.releaseDate || rawName);
 
   const engineObj = asArray(node.vehicleEngine)[0];
@@ -243,7 +243,12 @@ function convertJsonLdNode(
 
   if (!make) return null;
 
-  const title = rawName || cleanText([year > 0 ? String(year) : '', make, resolvedModel].filter(Boolean).join(' '), 140);
+  const title =
+    rawName ||
+    cleanText(
+      [year > 0 ? String(year) : '', make, resolvedModel].filter(Boolean).join(' '),
+      Number.POSITIVE_INFINITY
+    );
 
   return {
     sourceSlug: source.slug,
@@ -268,9 +273,9 @@ function convertJsonLdNode(
     sellerType: source.category === 'dealer' || source.category === 'used_lot' ? 'dealer' : 'unknown',
     taValidUntil: null,
     fuelConsumption: 'Not listed',
-    images: dedupeImages(rawImages, 12),
+    images: dedupeImages(rawImages),
     categorizedFeatures: [],
-    description: cleanText(node.description, 2000),
+    description: cleanText(node.description, Number.POSITIVE_INFINITY),
   };
 }
 
@@ -279,14 +284,15 @@ function parseSinglePageMetaFallback(
   pageUrl: string,
   source: CollectorSourceDefinition
 ): ParsedMarketListing | null {
+  const fullText = Number.POSITIVE_INFINITY;
   const ogTitle = cleanText(
     $('meta[property="og:title"]').attr('content') || $('h1').first().text(),
-    140
+    fullText
   );
   const ogImage = $('meta[property="og:image"]').attr('content');
   const ogDesc = cleanText(
     $('meta[property="og:description"]').attr('content') || $('meta[name="description"]').attr('content'),
-    1500
+    fullText
   );
   const priceMeta =
     $('meta[property="product:price:amount"]').attr('content') ||
