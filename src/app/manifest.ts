@@ -15,6 +15,7 @@ export default function manifest(): MetadataRoute.Manifest {
     share_target: {
       action: '/',
       method: 'GET',
+      enctype: 'application/x-www-form-urlencoded',
       params: {
         title: 'shared_title',
         text: 'shared_text',

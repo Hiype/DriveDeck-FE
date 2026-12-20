@@ -17,12 +17,27 @@ export function Providers({ children }: { children: React.ReactNode }) {
   );
 
   useEffect(() => {
-    if (
-      process.env.NODE_ENV === 'production' &&
-      typeof window !== 'undefined' &&
-      'serviceWorker' in navigator
-    ) {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    if (process.env.NODE_ENV === 'production') {
       navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => undefined);
+      return;
+    }
+    // In development, auto-clean any lingering SW/cache from an earlier production build on the same origin
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+      .catch(() => undefined);
+    if ('caches' in window) {
+      caches
+        .keys()
+        .then((keys) =>
+          Promise.all(
+            keys
+              .filter((k) => k.startsWith('drivedeck-shell-'))
+              .map((k) => caches.delete(k))
+          )
+        )
+        .catch(() => undefined);
     }
   }, []);
 

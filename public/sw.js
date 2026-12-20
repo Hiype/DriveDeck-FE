@@ -1,4 +1,8 @@
-const CACHE_NAME = 'drivedeck-shell-v2';
+const CACHE_NAME = 'drivedeck-shell-v3';
+const IS_LOCALHOST =
+  self.location.hostname === 'localhost' ||
+  self.location.hostname === '127.0.0.1' ||
+  self.location.hostname === '[::1]';
 const APP_SHELL_ASSETS = [
   '/',
   '/icon.svg',
@@ -12,7 +16,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL_ASSETS).catch(() => undefined))
+      .then((cache) => (IS_LOCALHOST ? Promise.resolve() : cache.addAll(APP_SHELL_ASSETS).catch(() => undefined)))
       .then(() => self.skipWaiting())
   );
 });
@@ -42,6 +46,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Never serve stale /_next/static/ chunks from cache on localhost/dev rebuilds
+  if (
+    IS_LOCALHOST &&
+    (url.pathname.startsWith('/_next/') || request.mode === 'navigate')
+  ) {
+    return;
+  }
+
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
@@ -57,10 +69,26 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (
-    url.pathname.startsWith('/_next/static/') ||
-    /\.(png|jpg|jpeg|webp|svg|ico|woff2?)$/i.test(url.pathname)
-  ) {
+  if (url.pathname.startsWith('/_next/static/')) {
+    // Skip caching unhashed/dev chunk names to prevent mixed React runtime versions
+    if (/%5B|\[|\]|development/i.test(url.pathname)) {
+      return;
+    }
+    event.respondWith(
+      fetch(request)
+        .then((res) => {
+          if (res.ok && res.type === 'basic') {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => undefined);
+          }
+          return res;
+        })
+        .catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  if (/\.(png|jpg|jpeg|webp|svg|ico|woff2?)$/i.test(url.pathname)) {
     event.respondWith(
       caches.match(request).then(
         (cached) =>
