@@ -1,18 +1,21 @@
 import 'dotenv/config';
 import { asc, count, desc, eq, or } from 'drizzle-orm';
 import { Client } from 'pg';
-import { ensureDatabaseReady, getDb, getPool, schema } from '@/src/db';
+import { ensureDatabaseReady, getDb, getPool, schema } from '../db';
 import {
   createScheduledRun,
   executeCollectorRun,
   touchWorkerHeartbeat,
-} from '@/src/lib/collector/runner';
+} from '../lib/collector/runner';
+import { refreshMarketRecommendationSignals } from '../lib/server/marketRecommendationSignalCache';
 
 const CHANNEL_NAME = 'drivedeck_collector_jobs';
 const POLL_INTERVAL_MS = 15_000;
 const HEARTBEAT_INTERVAL_MS = 60_000;
+const RECOMMENDATION_SIGNAL_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
 
 let isProcessingQueue = false;
+let isRefreshingRecommendationSignals = false;
 let shuttingDown = false;
 
 function resolveIntervalMs(): number {
@@ -71,12 +74,26 @@ async function processQueuedRuns(): Promise<void> {
   }
 }
 
+async function refreshRecommendationSignals(): Promise<void> {
+  if (isRefreshingRecommendationSignals || shuttingDown) return;
+  isRefreshingRecommendationSignals = true;
+  try {
+    await refreshMarketRecommendationSignals();
+    console.info('[collector-worker] Refreshed shared market recommendation signals.');
+  } catch (err) {
+    console.error('[collector-worker] Shared signal refresh failed:', err);
+  } finally {
+    isRefreshingRecommendationSignals = false;
+  }
+}
+
 async function main(): Promise<void> {
   if (process.env.COLLECTOR_ENABLED === 'false') {
     console.log('[collector-worker] Disabled via COLLECTOR_ENABLED=false. Standing by.');
   }
 
   await ensureDatabaseReady();
+  await refreshRecommendationSignals();
   await touchWorkerHeartbeat();
 
   const intervalMs = resolveIntervalMs();
@@ -124,6 +141,10 @@ async function main(): Promise<void> {
   const heartbeatTimer = setInterval(() => {
     void touchWorkerHeartbeat().catch(() => {});
   }, HEARTBEAT_INTERVAL_MS);
+
+  const recommendationSignalTimer = setInterval(() => {
+    void refreshRecommendationSignals();
+  }, RECOMMENDATION_SIGNAL_REFRESH_INTERVAL_MS);
 
   let scheduleTimer: NodeJS.Timeout | null = null;
   if (process.env.COLLECTOR_ENABLED !== 'false') {
@@ -182,6 +203,7 @@ async function main(): Promise<void> {
     console.log('[collector-worker] Shutting down gracefully...');
     clearInterval(pollTimer);
     clearInterval(heartbeatTimer);
+    clearInterval(recommendationSignalTimer);
     if (scheduleTimer) clearInterval(scheduleTimer);
     if (listener) await listener.end().catch(() => {});
     await getPool().end().catch(() => {});

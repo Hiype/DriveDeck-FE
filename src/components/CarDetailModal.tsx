@@ -17,6 +17,7 @@ import {
 import type { CarListing, ListingVote, VoteDecision } from '../types';
 import { formatPrice } from '../lib/deckUtils';
 import { CarImage } from './CarImage';
+import { PriceChangeGraph } from './PriceChangeGraph';
 import { useI18n } from '../i18n';
 
 interface CarDetailModalProps {
@@ -45,6 +46,15 @@ export const CarDetailModal: React.FC<CarDetailModalProps> = ({
   const { t, tEngine, tTransmission } = useI18n();
   const [photoIdx, setPhotoIdx] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [priceHistory, setPriceHistory] = useState<{ priceEur: number; recordedAt: string }[]>([]);
+  const [marketStats, setMarketStats] = useState<{
+    ssComCreatedAt: string | null;
+    uniqueViews: number;
+    totalViews: number;
+    likeCount: number;
+    wantCount: number;
+  } | null>(null);
+  const [marketDataLoading, setMarketDataLoading] = useState(false);
 
   useEffect(() => {
     setPhotoIdx(0);
@@ -52,12 +62,64 @@ export const CarDetailModal: React.FC<CarDetailModalProps> = ({
   }, [listing?.id]);
 
   useEffect(() => {
+    let cancelled = false;
+    async function loadMarketData() {
+      if (!listing?.sourceMarketListingId) {
+        setPriceHistory([]);
+        setMarketStats(null);
+        return;
+      }
+      setMarketDataLoading(true);
+      try {
+        const base = `/api/market/listings/${encodeURIComponent(listing.sourceMarketListingId)}`;
+        const [statsRes, histRes] = await Promise.all([
+          fetch(`${base}/stats`),
+          fetch(`${base}/price-history`),
+        ]);
+        if (cancelled) return;
+        const statsJson = await statsRes.json();
+        const histJson = await histRes.json();
+        if (statsJson.ok) setMarketStats(statsJson);
+        if (histJson.ok) setPriceHistory(histJson.points ?? []);
+      } catch {
+        // Non-fatal: market enrichment is optional.
+      } finally {
+        if (!cancelled) setMarketDataLoading(false);
+      }
+    }
+    loadMarketData();
+    return () => {
+      cancelled = true;
+    };
+  }, [listing?.sourceMarketListingId]);
+
+  async function recordView(viewType: 'description' | 'next_image') {
+    if (!listing?.sourceMarketListingId) return;
+    try {
+      await fetch('/api/market/listings/view', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          viewType,
+          listingId: listing.sourceMarketListingId,
+          listingType: 'market',
+        }),
+      });
+    } catch {
+      // Non-fatal.
+    }
+  }
+
+  useEffect(() => {
     if (!listing || disableEscape) return;
+    recordView('description');
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [listing, disableEscape, onClose]);
 
   if (!listing) return null;
@@ -134,7 +196,10 @@ export const CarDetailModal: React.FC<CarDetailModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setPhotoIdx((i) => (i < images.length - 1 ? i + 1 : 0))}
+                  onClick={() => {
+                    setPhotoIdx((i) => (i < images.length - 1 ? i + 1 : 0));
+                    recordView('next_image');
+                  }}
                   className="absolute right-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full bg-black/55 hover:bg-black/80 text-white transition-colors"
                   aria-label={t('nextPhoto')}
                 >
@@ -292,29 +357,38 @@ export const CarDetailModal: React.FC<CarDetailModalProps> = ({
             )}
 
             {/* Categorized Features — clean unboxed equipment list (no pill badge spam) */}
-            {listing.categorizedFeatures.length > 0 && (
-              <div className="space-y-4 pt-2 border-t border-white/[0.06]">
-                <h3 className="text-sm font-semibold text-[#F4F5F7]">{t('featuresEquipment')}</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                  {listing.categorizedFeatures.map((group, idx) => (
-                    <div key={idx} className="space-y-2">
-                      <h4 className="text-xs font-semibold text-amber-400">{group.category}</h4>
-                      <ul className="space-y-1.5 text-xs text-[#D1D5DB]">
-                        {group.items.map((item, itemIdx) => (
-                          <li key={itemIdx} className="flex items-start gap-2">
-                            <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                            <span>{item}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
+              {listing.categorizedFeatures.length > 0 && (
+                <div className="space-y-4 pt-2 border-t border-white/[0.06]">
+                  <h3 className="text-sm font-semibold text-[#F4F5F7]">{t('featuresEquipment')}</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                    {listing.categorizedFeatures.map((group, idx) => (
+                      <div key={idx} className="space-y-2">
+                        <h4 className="text-xs font-semibold text-amber-400">{group.category}</h4>
+                        <ul className="space-y-1.5 text-xs text-[#D1D5DB]">
+                          {group.items.map((item, itemIdx) => (
+                            <li key={itemIdx} className="flex items-start gap-2">
+                              <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                              <span>{item}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
-          </div>
+              )}
 
-          {/* Bottom Bar: Admin Edit / Delete + Link to Original Listing */}
+              {/* Price change graph between description/features and the original listing link */}
+              {listing.sourceMarketListingId ? (
+                <PriceChangeGraph
+                  points={priceHistory}
+                  emptySince={marketStats?.ssComCreatedAt ?? null}
+                  currency={listing.currency}
+                />
+              ) : null}
+            </div>
+
+            {/* Bottom Bar: Admin Edit / Delete + Link to Original Listing */}
           <div className="p-4 sm:px-6 bg-[#0B0D11] border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 pb-safe">
             {canEdit && onEdit && !confirmDelete && (
               <button
@@ -374,6 +448,28 @@ export const CarDetailModal: React.FC<CarDetailModalProps> = ({
                 {t('addedViaScreenshot')}
               </div>
             )}
+
+            {/* Subtle meta row under the original listing button */}
+            <div className="border-t border-white/[0.06] bg-[#0B0D11] pt-3 pb-safe">
+              <div className="flex flex-wrap items-center gap-4 text-xs text-[#707887]">
+                {marketStats?.ssComCreatedAt && (
+                  <span>
+                    ss.com listed: {new Date(marketStats.ssComCreatedAt).toLocaleDateString(
+                      undefined,
+                      { day: 'numeric', month: 'short', year: 'numeric' },
+                    )}
+                  </span>
+                )}
+                <span>
+                  {marketStats?.uniqueViews ?? 0} unique · {marketStats?.totalViews ?? 0} total
+                  views
+                </span>
+                <span>
+                  {marketStats?.likeCount ?? listing.likeCount} likes ·{' '}
+                  {marketStats?.wantCount ?? listing.wantCount} want
+                </span>
+              </div>
+            </div>
           </div>
         </motion.div>
       </div>

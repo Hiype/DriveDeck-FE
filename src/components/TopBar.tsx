@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { AppView, GroupMembership, PlanTier } from '../types';
 import { useI18n } from '../i18n';
+import { COUNTRY_OPTIONS, type CountryCode } from '../lib/appPreferences';
 import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface TopBarProps {
@@ -24,6 +25,7 @@ interface TopBarProps {
   isSiteAdmin?: boolean;
   subscriptionTier?: PlanTier;
   paywallEnabled?: boolean;
+  countryCode?: CountryCode;
   onNavigate: (view: AppView) => void;
   onSelectGroup: (groupId: string) => void;
   onSelectAllCars: () => void;
@@ -43,6 +45,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   isSiteAdmin = false,
   subscriptionTier = 'free',
   paywallEnabled = false,
+  countryCode = 'LV',
   onNavigate,
   onSelectGroup,
   onSelectAllCars,
@@ -90,13 +93,14 @@ export const TopBar: React.FC<TopBarProps> = ({
   ];
 
   const isInAllCars = activeView === 'all-cars';
+  const activeCountry = COUNTRY_OPTIONS.find((country) => country.code === countryCode);
   const tierInlineLabel = !paywallEnabled
-    ? 'Latvia · Free'
+    ? `${activeCountry?.name ?? 'Latvia'} · Free`
     : subscriptionTier === 'ultimate'
-      ? 'Latvia · Ultimate'
+      ? `${activeCountry?.name ?? 'Latvia'} · Ultimate`
       : subscriptionTier === 'plus'
-        ? 'Latvia · Plus'
-        : 'Latvia · €5/mo';
+        ? `${activeCountry?.name ?? 'Latvia'} · Plus`
+        : `${activeCountry?.name ?? 'Latvia'} · €5/mo`;
 
   return (
     <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#0B0D11]/92 backdrop-blur-md pt-safe-header px-safe">

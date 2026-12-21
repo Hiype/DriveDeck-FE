@@ -4,13 +4,15 @@ DriveDeck runs as a pure self-hosted **Next.js App Router** application backed b
 
 No Caddy or Nginx container is bundled—DriveDeck exposes a local/internal port designed to sit behind your existing shared Nginx reverse proxy.
 
+Set `BETTER_AUTH_SECRET` once and keep it unchanged across container rebuilds and redeploys. Rotating it invalidates existing browser sessions; the Compose app services now fail to start if it is missing or blank.
+
 ---
 
 ## 1. Local Development (`docker-compose.local.yml` + `.env.local`)
 
 ```bash
 cp .env.example .env.local
-# Edit .env.local: set GEMINI_API_KEY and BETTER_AUTH_SECRET (openssl rand -hex 32)
+# Edit .env.local: set GEMINI_API_KEY and BETTER_AUTH_SECRET (generate once with `openssl rand -hex 32`)
 docker compose --env-file .env.local -f docker-compose.local.yml up --build
 ```
 
@@ -55,6 +57,7 @@ cp .env.example .env.prod
 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
 ```
 
+- Compose refuses to start the app if `BETTER_AUTH_SECRET` is missing or blank.
 - Pass `--env-file .env.prod` so Docker Compose substitutes `POSTGRES_PASSWORD`, `APP_BIND_HOST`, and `PORT`.
 - If your shared Nginx container runs on an external Docker network (for example `proxy_net`), attach the `app` service to that network and proxy to `http://drivedeck-prod:3000`.
 - Remember to configure your OAuth redirect URIs when enabling Google or Facebook:

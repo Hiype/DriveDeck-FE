@@ -31,10 +31,14 @@ services:
       NODE_ENV: production
       HOSTNAME: "0.0.0.0"
       PORT: "3000"
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env.prod}
       DATABASE_URL: postgresql://${POSTGRES_USER:-drivedeck}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}@postgres:5432/${POSTGRES_DB:-drivedeck}
       NEXT_TELEMETRY_DISABLED: "1"
     ports:
-      - "${APP_BIND_HOST:-127.0.0.1}:${PORT:-3000}:3000"
+      - "127.0.0.1:49183:3000"
+    networks:
+      - default
+      - proxy-net
     init: true
     security_opt:
       - no-new-privileges:true
@@ -66,3 +70,7 @@ services:
 
 volumes:
   drivedeck_prod_pgdata:
+
+networks:
+  proxy-net:
+    external: true

@@ -564,6 +564,16 @@ export default function LegalPage() {
                 </tr>
                 <tr>
                   <td className="py-3 px-4 font-mono text-xs text-[#F4F5F7]">
+                    drivedeck_theme_mode / country / accents / app_lock_enabled / all_cars_selected
+                  </td>
+                  <td className="py-3 px-4">Local storage</td>
+                  <td className="py-3 px-4">
+                    Stores appearance, region, passkey-lock, and last-destination preferences on this device.
+                  </td>
+                  <td className="py-3 px-4 text-emerald-300">Strictly necessary</td>
+                </tr>
+                <tr>
+                  <td className="py-3 px-4 font-mono text-xs text-[#F4F5F7]">
                     drivedeck_analytics_consent
                   </td>
                   <td className="py-3 px-4">Local storage</td>

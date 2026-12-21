@@ -7,6 +7,8 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-drivedeck}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-drivedeck_dev}
       POSTGRES_DB: ${POSTGRES_DB:-drivedeck}
+    ports:
+      - "127.0.0.1:15432:5432"
     volumes:
       - drivedeck_dev_pgdata:/var/lib/postgresql/data
     restart: unless-stopped
@@ -19,7 +21,7 @@ services:
   app:
     build:
       context: .
-      target: dev
+      target: prod
     container_name: drivedeck-dev
     depends_on:
       postgres:
@@ -27,11 +29,16 @@ services:
     env_file:
       - .env.dev
     environment:
-      NODE_ENV: development
+      NODE_ENV: production
+      HOSTNAME: "0.0.0.0"
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env.dev}
       DATABASE_URL: postgresql://${POSTGRES_USER:-drivedeck}:${POSTGRES_PASSWORD:-drivedeck_dev}@postgres:5432/${POSTGRES_DB:-drivedeck}
       NEXT_TELEMETRY_DISABLED: "1"
     ports:
-      - "${APP_BIND_HOST:-127.0.0.1}:${PORT:-3000}:3000"
+      - "127.0.0.1:48271:3000"
+    networks:
+      - default
+      - proxy-net
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
@@ -57,3 +64,7 @@ services:
 
 volumes:
   drivedeck_dev_pgdata:
+
+networks:
+  proxy-net:
+    external: true

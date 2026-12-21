@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import { betterAuth, type BetterAuthPlugin } from 'better-auth';
 import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import { nextCookies } from 'better-auth/next-js';
@@ -8,6 +7,7 @@ import { checkout, polar, portal, webhooks } from '@polar-sh/better-auth';
 import { createPolarCore } from '@polar-sh/sdk/2026-10';
 import { count, eq } from 'drizzle-orm';
 import { getDb, schema } from '@/src/db';
+import { resolveAuthSecret } from './authSecret';
 import {
   isAdminEmail,
   isPaywallEnabled,
@@ -21,24 +21,8 @@ import {
 } from './server/mailer';
 
 const globalForAuth = globalThis as typeof globalThis & {
-  __drivedeckAuthSecret?: string;
   __drivedeckAuth?: ReturnType<typeof createAuthInstance>;
 };
-
-function resolveAuthSecret(): string {
-  const configured = process.env.BETTER_AUTH_SECRET?.trim();
-  if (configured && configured.length >= 16) return configured;
-
-  if (!globalForAuth.__drivedeckAuthSecret) {
-    if (process.env.NODE_ENV === 'production' && !process.env.NEXT_PHASE) {
-      console.warn(
-        '[auth] BETTER_AUTH_SECRET is not set. Using an ephemeral runtime secret; set BETTER_AUTH_SECRET in .env.prod so sessions survive restarts.'
-      );
-    }
-    globalForAuth.__drivedeckAuthSecret = crypto.randomBytes(32).toString('hex');
-  }
-  return globalForAuth.__drivedeckAuthSecret;
-}
 
 function resolveBaseUrl(): string {
   const candidate =

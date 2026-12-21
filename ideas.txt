@@ -1,0 +1,4 @@
+On Android and PWA app, when not in detailed view, and going through the images, when user reaches the last image, instead of looping back to the first image
+prevent the user from going forward, same idea for going backwards from the first image. This will create a more intuitive navigation experience for users, as they will not be confused by the app looping back to the beginning or end of the image set. Instead, they will clearly understand that they have reached the limits of the available images for that specific card.
+
+Fix ss.com ingested titles, at the end they contain some kind of id or something that shouldnt be there.

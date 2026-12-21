@@ -49,6 +49,9 @@ COPY tsconfig.json ./tsconfig.json
 COPY src/db ./src/db
 COPY src/types.ts ./src/types.ts
 COPY src/lib/collector ./src/lib/collector
+COPY src/lib/server/events.ts ./src/lib/server/events.ts
+COPY src/lib/server/marketRecommendations.ts ./src/lib/server/marketRecommendations.ts
+COPY src/lib/server/marketRecommendationSignalCache.ts ./src/lib/server/marketRecommendationSignalCache.ts
 COPY src/worker ./src/worker
 RUN chown -R node:node /app
 USER node

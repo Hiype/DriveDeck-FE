@@ -7,6 +7,7 @@ interface CarImageProps {
   className?: string;
   eager?: boolean;
   fetchPriority?: 'high' | 'low' | 'auto';
+  onImageLoad?: (naturalWidth: number, naturalHeight: number) => void;
 }
 
 export const CarImage: React.FC<CarImageProps> = ({
@@ -15,6 +16,7 @@ export const CarImage: React.FC<CarImageProps> = ({
   className = '',
   eager = false,
   fetchPriority,
+  onImageLoad,
 }) => {
   const [failed, setFailed] = useState(false);
 
@@ -41,6 +43,7 @@ export const CarImage: React.FC<CarImageProps> = ({
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
+      onLoad={(event) => onImageLoad?.(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)}
       className={className}
       loading={eager ? 'eager' : 'lazy'}
       fetchPriority={fetchPriority}

@@ -10,6 +10,7 @@
     "clean": "rm -rf .next dist out",
     "lint": "tsc --noEmit",
     "db:migrate": "tsx src/db/migrate.ts",
+    "market-feed:evaluate": "tsx scripts/evaluate-market-feed-shortlist.ts",
     "worker:collector": "tsx src/worker/collector.ts"
   },
   "dependencies": {

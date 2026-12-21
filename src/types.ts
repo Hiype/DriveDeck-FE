@@ -187,8 +187,11 @@ export interface MarketListing {
   firstSeenAt: string;
   lastSeenAt: string;
   removedAt?: string | null;
+  ssComCreatedAt?: string | null;
   userDecision?: VoteDecision | null;
   userVotedAt?: string | null;
+  recommendationReasons?: string[];
+  recommendationPosition?: number;
 }
 
 export interface MarketSummaryStats {
@@ -202,13 +205,17 @@ export interface MarketSummaryStats {
   paywallEnabled?: boolean;
 }
 
-export type MarketSortOption =
-  | 'newest'
-  | 'price_asc'
-  | 'price_desc'
-  | 'year_desc'
-  | 'mileage_asc'
-  | 'power_desc';
+export interface ListingStats {
+  uniqueViews: number;
+  totalViews: number;
+  likeCount: number;
+  wantCount: number;
+}
+
+export interface PriceHistoryPoint {
+  priceEur: number;
+  recordedAt: string;
+}
 
 export interface MarketFilterCriteria {
   query?: string;
@@ -237,7 +244,13 @@ export interface MarketFilterCriteria {
   hasVin?: boolean;
   featuresQuery?: string;
   postedWithinDays?: number;
-  sort?: MarketSortOption;
+}
+
+export interface MarketRecommendationProfile {
+  categoricalScores: Record<string, Record<string, number>>;
+  numericSamples: Record<string, Array<{ value: number; weight: number }>>;
+  numericRanges: Record<string, Array<{ min?: number; max?: number; weight: number }>>;
+  signalCount: number;
 }
 
 export interface MarketFilterOptions {

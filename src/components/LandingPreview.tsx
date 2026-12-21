@@ -20,7 +20,13 @@ import {
 } from 'lucide-react';
 import type { CarListing, ListingVote, VoteDecision } from '../types';
 import { SAMPLE_LISTINGS } from '../lib/sampleData';
-import { computeVoteDelta, formatPrice, sortLeaderboard } from '../lib/deckUtils';
+import {
+  computeVoteDelta,
+  formatPrice,
+  getAdjacentPhotoIndex,
+  sortLeaderboard,
+} from '../lib/deckUtils';
+import { triggerPhotoHaptic } from '../lib/haptics';
 import { BrandMark } from './BrandMark';
 import { CarImage } from './CarImage';
 import { OfflineIndicator, PWAInstallButton } from './PWAInstallButton';
@@ -146,6 +152,18 @@ const PreviewDeckCard: React.FC<PreviewDeckCardProps> = ({
   const images = car.images.length ? car.images : [''];
   const safePhotoIdx = photoIdx < images.length ? photoIdx : 0;
 
+  const handlePreviousPhoto = () => {
+    const previousIndex = getAdjacentPhotoIndex(safePhotoIdx, 'previous', images.length);
+    if (previousIndex !== safePhotoIdx) triggerPhotoHaptic();
+    setPhotoIdx(previousIndex);
+  };
+
+  const handleNextPhoto = () => {
+    const nextIndex = getAdjacentPhotoIndex(safePhotoIdx, 'next', images.length);
+    if (nextIndex !== safePhotoIdx) triggerPhotoHaptic();
+    setPhotoIdx(nextIndex);
+  };
+
   useEffect(() => {
     setPhotoIdx(0);
   }, [car.id]);
@@ -160,9 +178,9 @@ const PreviewDeckCard: React.FC<PreviewDeckCardProps> = ({
     const rect = e.currentTarget.getBoundingClientRect();
     const relX = (e.clientX - rect.left) / rect.width;
     if (relX < 0.35 && images.length > 1) {
-      setPhotoIdx((i) => (i > 0 ? i - 1 : images.length - 1));
+      handlePreviousPhoto();
     } else if (relX > 0.65 && images.length > 1) {
-      setPhotoIdx((i) => (i < images.length - 1 ? i + 1 : 0));
+      handleNextPhoto();
     } else {
       onInspect(car);
     }
@@ -244,9 +262,10 @@ const PreviewDeckCard: React.FC<PreviewDeckCardProps> = ({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setPhotoIdx((i) => (i > 0 ? i - 1 : images.length - 1));
+                  handlePreviousPhoto();
                 }}
-                className="min-h-[36px] min-w-[36px] rounded-lg bg-black/55 hover:bg-black/80 text-white flex items-center justify-center transition-colors"
+                disabled={safePhotoIdx === 0}
+                className="min-h-[36px] min-w-[36px] rounded-lg bg-black/55 hover:bg-black/80 text-white flex items-center justify-center transition-colors disabled:cursor-not-allowed disabled:opacity-30"
                 aria-label={t('prevPhoto')}
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -255,9 +274,10 @@ const PreviewDeckCard: React.FC<PreviewDeckCardProps> = ({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setPhotoIdx((i) => (i < images.length - 1 ? i + 1 : 0));
+                  handleNextPhoto();
                 }}
-                className="min-h-[36px] min-w-[36px] rounded-lg bg-black/55 hover:bg-black/80 text-white flex items-center justify-center transition-colors"
+                disabled={safePhotoIdx === images.length - 1}
+                className="min-h-[36px] min-w-[36px] rounded-lg bg-black/55 hover:bg-black/80 text-white flex items-center justify-center transition-colors disabled:cursor-not-allowed disabled:opacity-30"
                 aria-label={t('nextPhoto')}
               >
                 <ChevronRight className="w-4 h-4" />

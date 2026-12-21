@@ -19,6 +19,12 @@ export type SortOption =
 
 export type VoteFilterOption = 'all' | 'want' | 'like' | 'pass' | 'unvoted';
 
+export interface GroupSwipeHistoryEntry {
+  id: number;
+  groupId: string;
+  listingId: string;
+}
+
 export interface ListingFilterCriteria {
   searchQuery?: string;
   transmission?: TransmissionType | 'All';
@@ -37,6 +43,66 @@ export const VOTE_WEIGHTS: Record<VoteDecision, number> = {
   like: 1,
   want: 3,
 };
+
+export const DECK_SWIPE_THRESHOLD_X = 104;
+export const DECK_SWIPE_THRESHOLD_Y = 112;
+export const DECK_SWIPE_MIN_FLING_DISTANCE = 24;
+export const DECK_SWIPE_FLING_VELOCITY = 900;
+
+export interface DeckSwipeGesture {
+  offsetX: number;
+  offsetY: number;
+  velocityX: number;
+  velocityY: number;
+}
+
+export function resolveDeckSwipeDecision({
+  offsetX,
+  offsetY,
+  velocityX,
+  velocityY,
+}: DeckSwipeGesture): VoteDecision | null {
+  const wantByDistance = offsetY < -DECK_SWIPE_THRESHOLD_Y && Math.abs(offsetX) < DECK_SWIPE_THRESHOLD_X;
+  const wantByFling = offsetY < -DECK_SWIPE_MIN_FLING_DISTANCE
+    && velocityY < -DECK_SWIPE_FLING_VELOCITY
+    && Math.abs(velocityY) > Math.abs(velocityX)
+    && Math.abs(offsetX) < DECK_SWIPE_THRESHOLD_X;
+  const likeByDistance = offsetX > DECK_SWIPE_THRESHOLD_X;
+  const likeByFling = offsetX > DECK_SWIPE_MIN_FLING_DISTANCE
+    && velocityX > DECK_SWIPE_FLING_VELOCITY
+    && Math.abs(velocityX) >= Math.abs(velocityY) * 0.7;
+  const passByDistance = offsetX < -DECK_SWIPE_THRESHOLD_X;
+  const passByFling = offsetX < -DECK_SWIPE_MIN_FLING_DISTANCE
+    && velocityX < -DECK_SWIPE_FLING_VELOCITY
+    && Math.abs(velocityX) >= Math.abs(velocityY) * 0.7;
+
+  if (wantByDistance || wantByFling) return 'want';
+  if (likeByDistance || likeByFling) return 'like';
+  if (passByDistance || passByFling) return 'pass';
+  return null;
+}
+
+export function getDeckPhotoTapAction(
+  relativeX: number,
+  imageCount: number,
+): 'previous' | 'detail' | 'next' {
+  if (imageCount <= 1) return 'detail';
+  if (relativeX < 0.3) return 'previous';
+  if (relativeX > 0.7) return 'next';
+  return 'detail';
+}
+
+export function getAdjacentPhotoIndex(
+  currentIndex: number,
+  direction: 'previous' | 'next',
+  imageCount: number
+): number {
+  const lastIndex = Math.max(0, imageCount - 1);
+  const safeIndex = Math.min(Math.max(currentIndex, 0), lastIndex);
+  return direction === 'previous'
+    ? Math.max(0, safeIndex - 1)
+    : Math.min(lastIndex, safeIndex + 1);
+}
 
 export function formatPrice(
   price: number,
@@ -118,6 +184,39 @@ export function computeUndoVoteDelta(previousDecision: VoteDecision): {
   };
 }
 
+export function getGroupSwipeHistoryIds(
+  history: GroupSwipeHistoryEntry[],
+  groupId: string
+): string[] {
+  return history.filter((entry) => entry.groupId === groupId).map((entry) => entry.listingId);
+}
+
+export function findLastGroupSwipeHistoryEntry(
+  history: GroupSwipeHistoryEntry[],
+  groupId: string,
+  listingId: string
+): GroupSwipeHistoryEntry | undefined {
+  for (let index = history.length - 1; index >= 0; index--) {
+    const entry = history[index];
+    if (entry.groupId === groupId && entry.listingId === listingId) return entry;
+  }
+  return undefined;
+}
+
+function getCreatedAtTimestamp(createdAt: unknown): number {
+  if (createdAt instanceof Date) return createdAt.getTime();
+  if (typeof createdAt === 'number') return createdAt;
+  if (typeof createdAt === 'string') {
+    const timestamp = Date.parse(createdAt);
+    return Number.isNaN(timestamp) ? 0 : timestamp;
+  }
+  if (typeof createdAt === 'object' && createdAt !== null) {
+    const seconds = (createdAt as { seconds?: unknown }).seconds;
+    if (typeof seconds === 'number') return seconds * 1000;
+  }
+  return 0;
+}
+
 export function filterAndSortListings(
   listings: CarListing[],
   votesByListing: Record<string, ListingVote>,
@@ -181,7 +280,7 @@ export function filterAndSortListings(
       case 'mileage-asc':
         return a.mileageKm - b.mileageKm;
       case 'newest':
-        return 0;
+        return getCreatedAtTimestamp(b.createdAt) - getCreatedAtTimestamp(a.createdAt);
       case 'votes':
       default:
         if (b.voteScore !== a.voteScore) return b.voteScore - a.voteScore;

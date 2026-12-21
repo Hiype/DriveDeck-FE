@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { and, count, eq, inArray, lt } from 'drizzle-orm';
-import { getDb, getPool, schema } from '@/src/db';
+import { getDb, getPool, schema } from '../../db';
 import { LATVIA_COLLECTOR_SOURCES, getCollectorSource } from './sources';
 import {
   buildMarketListingId,
@@ -23,7 +23,7 @@ import {
   extractDetailLinksFromCatalogHtml,
   parseStructuredListingsFromHtml,
 } from './parsers/genericStructured';
-import { emitGroupEvent } from '@/src/lib/server/events';
+import { emitGroupEvent } from '../server/events';
 
 const COLLECTOR_LOCK_KEY = 74829103;
 const MAX_RESPONSE_BYTES = 2_500_000;
@@ -468,9 +468,20 @@ async function persistListingsBatch(
           lastSeenAt: now,
           removedAt: null,
           updatedAt: now,
+          ssComCreatedAt: item.ssComCreatedAt ? new Date(item.ssComCreatedAt) : null,
         })
         .onConflictDoNothing();
       insertedCount += 1;
+
+      // Seed initial price history point at first sighting.
+      if (item.priceEur > 0) {
+        await db.insert(schema.listingPriceHistory).values({
+          id: crypto.randomUUID(),
+          marketListingId: id,
+          priceEur: item.priceEur,
+          recordedAt: now,
+        });
+      }
     } else {
       const priceChanged = item.priceEur > 0 && existing.priceEur !== item.priceEur;
       const previousPriceEur = priceChanged ? existing.priceEur : existing.previousPriceEur;
@@ -508,6 +519,16 @@ async function persistListingsBatch(
         })
         .where(eq(schema.marketListings.id, id));
       updatedCount += 1;
+
+      // Record the new price as a history point whenever the price changes.
+      if (priceChanged && item.priceEur > 0) {
+        await db.insert(schema.listingPriceHistory).values({
+          id: crypto.randomUUID(),
+          marketListingId: id,
+          priceEur: item.priceEur,
+          recordedAt: now,
+        });
+      }
     }
   }
 
@@ -738,7 +759,16 @@ export async function executeCollectorRun(params: {
     let totalDeactivated = 0;
     const errors: string[] = [];
 
-    for (const source of targets) {
+    interface SourceResult {
+      slug: string;
+      fetchedCount: number;
+      insertedCount: number;
+      updatedCount: number;
+      deactivatedCount: number;
+      error: string | null;
+    }
+
+    async function processSource(source: CollectorSourceDefinition): Promise<SourceResult> {
       await db
         .update(schema.scraperSources)
         .set({ status: 'running', workerHeartbeatAt: new Date(), updatedAt: new Date() })
@@ -793,17 +823,32 @@ export async function executeCollectorRun(params: {
 
       await updateSourceHealth(source.slug, res.error, finishedAt);
 
-      totalFetched += fetchedCount;
-      totalInserted += insertedCount;
-      totalUpdated += updatedCount;
-      totalDeactivated += deactivatedCount;
-
       if (res.error) {
         errors.push(`${source.slug}: ${res.error}`);
       }
       console.log(
         `[collector] ${source.slug} done: fetched=${fetchedCount} new=${insertedCount} upd=${updatedCount} off=${deactivatedCount}${res.error ? ` err=${res.error}` : ''}`
       );
+
+      return {
+        slug: source.slug,
+        fetchedCount,
+        insertedCount,
+        updatedCount,
+        deactivatedCount,
+        error: res.error ?? null,
+      };
+    }
+
+    // Run one "thread" per website, all in parallel within this run.
+    const results = await Promise.all(targets.map((source) => processSource(source)));
+
+    for (const r of results) {
+      totalFetched += r.fetchedCount;
+      totalInserted += r.insertedCount;
+      totalUpdated += r.updatedCount;
+      totalDeactivated += r.deactivatedCount;
+      if (r.error) errors.push(`${r.slug}: ${r.error}`);
     }
 
     const finishedAt = new Date();

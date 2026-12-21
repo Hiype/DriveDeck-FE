@@ -1,25 +1,57 @@
 @import "tailwindcss";
 
+:root {
+  color-scheme: dark;
+  --app-background: #0A0A0B;
+  --app-surface: #121214;
+  --app-surface-variant: #1A1A1D;
+  --app-surface-high: #222226;
+  --app-text: #F3F3F1;
+  --app-text-secondary: #9C9CA3;
+  --app-text-muted: #6E6E76;
+  --app-border: rgb(255 255 255 / 0.1);
+  --accent-light: #C8321A;
+  --accent-dark: #FF5A3C;
+  --accent-color: var(--accent-dark);
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --app-background: #F5F5F3;
+  --app-surface: #FFFFFF;
+  --app-surface-variant: #ECECE8;
+  --app-surface-high: #E3E3DE;
+  --app-text: #111113;
+  --app-text-secondary: #5E5E66;
+  --app-text-muted: #7A7A82;
+  --app-border: rgb(17 17 19 / 0.12);
+  --accent-color: var(--accent-light);
+}
+
 @theme inline {
   --font-display: var(--font-outfit), "Outfit", ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-plus-jakarta), "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-asphalt: #0B0D11;
-  --color-graphite: #14171D;
-  --color-graphite-elevated: #1B1F27;
-  --color-graphite-hover: #222732;
-  --color-ivory: #F4F5F7;
-  --color-slate-secondary: #A1A8B3;
-  --color-slate-muted: #707887;
-  --color-signal-amber: #F59E0B;
+  --color-asphalt: var(--app-background);
+  --color-graphite: var(--app-surface);
+  --color-graphite-elevated: var(--app-surface-variant);
+  --color-graphite-hover: var(--app-surface-high);
+  --color-ivory: var(--app-text);
+  --color-slate-secondary: var(--app-text-secondary);
+  --color-slate-muted: var(--app-text-muted);
+  --color-signal-amber: var(--accent-color);
+  --color-amber-300: color-mix(in srgb, var(--accent-color) 76%, white);
+  --color-amber-400: var(--accent-color);
+  --color-amber-500: var(--accent-color);
+  --color-amber-600: color-mix(in srgb, var(--accent-color) 82%, black);
 }
 
 @layer base {
   html,
   body {
-    background-color: #0B0D11;
-    color: #F4F5F7;
+    background-color: var(--app-background);
+    color: var(--app-text);
     font-family: var(--font-sans);
     overscroll-behavior-y: contain;
     overflow-x: clip;
@@ -32,6 +64,54 @@
     font-family: var(--font-display);
     text-wrap: balance;
   }
+}
+
+html[data-theme="light"] [class*="bg-[#0B0D11]"],
+html[data-theme="light"] [class*="bg-[#0A0A0B]"] {
+  background-color: var(--app-background);
+}
+
+html[data-theme="light"] [class*="bg-[#14171D]"],
+html[data-theme="light"] [class*="bg-[#121214]"] {
+  background-color: var(--app-surface);
+}
+
+html[data-theme="light"] [class*="bg-[#1B1F27]"],
+html[data-theme="light"] [class*="bg-[#1A1A1D]"],
+html[data-theme="light"] [class*="bg-[#222732]"],
+html[data-theme="light"] [class*="bg-[#222226]"] {
+  background-color: var(--app-surface-variant);
+}
+
+html[data-theme="light"] [class*="bg-[#F4F5F7]"] {
+  background-color: var(--app-surface);
+}
+
+html[data-theme="light"] [class*="text-[#F4F5F7]"],
+html[data-theme="light"] [class*="text-[#F3F3F1]"] {
+  color: var(--app-text);
+}
+
+html[data-theme="light"] [class*="text-[#A1A8B3]"],
+html[data-theme="light"] [class*="text-[#9C9CA3]"] {
+  color: var(--app-text-secondary);
+}
+
+html[data-theme="light"] [class*="text-[#707887]"],
+html[data-theme="light"] [class*="text-[#6E6E76]"] {
+  color: var(--app-text-muted);
+}
+
+html[data-theme="light"] [class*="border-white"] {
+  border-color: var(--app-border);
+}
+
+html[data-theme="light"] [class*="text-[#F59E0B]"] {
+  color: var(--accent-color);
+}
+
+html[data-theme="light"] [class*="bg-[#F59E0B]"] {
+  background-color: var(--accent-color);
 }
 
 /* Prevent iOS/iPadOS Safari from auto-zooming the viewport when focusing form fields under 16px */
@@ -77,7 +157,7 @@
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #272C36 #0B0D11;
+  scrollbar-color: var(--app-surface-high) var(--app-background);
 }
 
 ::-webkit-scrollbar {
@@ -86,16 +166,16 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #0B0D11;
+  background: var(--app-background);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #272C36;
+  background: var(--app-surface-high);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3B4252;
+  background: var(--app-text-muted);
 }
 
 @media (prefers-reduced-motion: reduce) {

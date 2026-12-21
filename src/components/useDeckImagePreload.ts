@@ -47,7 +47,12 @@ export function useDeckImagePreload({
   }, []);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      queueRef.current = [];
+      retainedRef.current.clear();
+      imagesRef.current.clear();
+      return;
+    }
 
     const plan = planDeckImagePreload({
       cards,

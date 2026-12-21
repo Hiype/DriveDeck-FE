@@ -19,17 +19,30 @@ import {
   X,
 } from 'lucide-react';
 import type { CarListing, ListingVote, VoteDecision } from '../types';
-import { formatPrice, sortLeaderboard } from '../lib/deckUtils';
+import {
+  DECK_SWIPE_MIN_FLING_DISTANCE,
+  DECK_SWIPE_THRESHOLD_X,
+  DECK_SWIPE_THRESHOLD_Y,
+  formatPrice,
+  getAdjacentPhotoIndex,
+  getDeckPhotoTapAction,
+  resolveDeckSwipeDecision,
+  sortLeaderboard,
+} from '../lib/deckUtils';
+import { triggerPhotoHaptic } from '../lib/haptics';
 import { CarImage } from './CarImage';
+import { DeckPhoto } from './DeckPhoto';
 import { useDeckImagePreload } from './useDeckImagePreload';
 import { useI18n } from '../i18n';
 
 interface SwipeDeckProps {
   listings: CarListing[];
   votesByListing: Record<string, ListingVote>;
+  historyIds: string[];
   isGroupAdmin: boolean;
   onVote: (listing: CarListing, decision: VoteDecision) => Promise<void>;
   onUndoVote: (listing: CarListing) => Promise<void>;
+  onClearHistory: () => void;
   onOpenDetail: (listing: CarListing) => void;
   onOpenAddListing: () => void;
   onGoToListings: () => void;
@@ -139,19 +152,37 @@ const DeckCard: React.FC<DeckCardProps> = ({
   const images = listing.images.length > 0 ? listing.images : [''];
   const safeIdx = Math.min(Math.max(photoIdx, 0), images.length - 1);
 
+  const handlePreviousPhoto = () => {
+    const previousIdx = getAdjacentPhotoIndex(safeIdx, 'previous', images.length);
+    if (previousIdx !== safeIdx) triggerPhotoHaptic();
+    onPhotoIdxChange(previousIdx);
+  };
+
+  const handleNextPhoto = () => {
+    const nextIdx = getAdjacentPhotoIndex(safeIdx, 'next', images.length);
+    if (nextIdx !== safeIdx) triggerPhotoHaptic();
+    onPhotoIdxChange(nextIdx);
+  };
+
   const x = useMotionValue(0);
+  const y = useMotionValue(0);
   const rotate = useTransform(x, [-260, 0, 260], [-11, 0, 11]);
-  const likeOpacity = useTransform(x, [24, 105], [0, 1]);
-  const passOpacity = useTransform(x, [-105, -24], [1, 0]);
+  const likeOpacity = useTransform(x, [20, DECK_SWIPE_THRESHOLD_X + 20], [0, 1]);
+  const passOpacity = useTransform(x, [-DECK_SWIPE_THRESHOLD_X - 20, -20], [1, 0]);
+  const wantOpacity = useTransform(() => {
+    if (Math.abs(x.get()) >= DECK_SWIPE_THRESHOLD_X * 0.95) return 0;
+    return Math.max(0, Math.min(1, (-y.get() - DECK_SWIPE_MIN_FLING_DISTANCE) / DECK_SWIPE_THRESHOLD_Y));
+  });
 
   const handlePhotoZoneClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!isTop || draggingRef.current) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const relX = (e.clientX - rect.left) / rect.width;
-    if (relX < 0.35 && images.length > 1) {
-      onPhotoIdxChange(safeIdx > 0 ? safeIdx - 1 : images.length - 1);
-    } else if (relX > 0.65 && images.length > 1) {
-      onPhotoIdxChange(safeIdx < images.length - 1 ? safeIdx + 1 : 0);
+    const action = getDeckPhotoTapAction(relX, images.length);
+    if (action === 'previous') {
+      handlePreviousPhoto();
+    } else if (action === 'next') {
+      handleNextPhoto();
     } else {
       onOpenDetail();
     }
@@ -166,11 +197,12 @@ const DeckCard: React.FC<DeckCardProps> = ({
       exit="exit"
       style={{
         x,
+        y: isTop ? y : undefined,
         rotate,
         zIndex: stackIndex === 0 ? 20 : stackIndex === 1 ? 10 : 5,
         pointerEvents: isTop ? 'auto' : 'none',
       }}
-      drag={isTop ? 'x' : false}
+      drag={isTop}
       dragSnapToOrigin
       dragMomentum={false}
       onDragStart={() => {
@@ -180,23 +212,25 @@ const DeckCard: React.FC<DeckCardProps> = ({
         setTimeout(() => {
           draggingRef.current = false;
         }, 60);
-        if (info.offset.x > 88 || info.velocity.x > 380) {
-          onSwipeDecision(listing, 'like');
-        } else if (info.offset.x < -88 || info.velocity.x < -380) {
-          onSwipeDecision(listing, 'pass');
-        }
+        const decision = resolveDeckSwipeDecision({
+          offsetX: info.offset.x,
+          offsetY: info.offset.y,
+          velocityX: info.velocity.x,
+          velocityY: info.velocity.y,
+        });
+        if (decision) onSwipeDecision(listing, decision);
       }}
-      className={`absolute inset-0 rounded-2xl overflow-hidden bg-[#14171D] border border-white/[0.1] shadow-2xl shadow-black/75 select-none will-change-transform touch-pan-y touch-card ${
+      className={`absolute inset-0 rounded-2xl overflow-hidden bg-[#14171D] border border-white/[0.1] shadow-2xl shadow-black/75 select-none will-change-transform touch-none touch-card ${
         isTop ? 'cursor-grab active:cursor-grabbing' : ''
       }`}
     >
       <div onClick={handlePhotoZoneClick} className="relative w-full h-full">
-        <CarImage
+        <DeckPhoto
           src={images[safeIdx]}
           alt={listing.title}
           eager={stackIndex <= 2}
           fetchPriority={isTop ? 'high' : 'auto'}
-          className="w-full h-full object-cover pointer-events-none"
+          className="w-full h-full pointer-events-none"
         />
 
         {/* Top Measured Scrim + Price & Engine Type */}
@@ -243,9 +277,10 @@ const DeckCard: React.FC<DeckCardProps> = ({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                onPhotoIdxChange(safeIdx > 0 ? safeIdx - 1 : images.length - 1);
+                handlePreviousPhoto();
               }}
-              className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-black/55 hover:bg-black/80 text-white transition-colors"
+              disabled={safeIdx === 0}
+              className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-black/55 hover:bg-black/80 text-white transition-colors disabled:cursor-not-allowed disabled:opacity-30"
               aria-label={t('prevPhoto')}
             >
               <ChevronLeft className="w-5 h-5" />
@@ -254,9 +289,10 @@ const DeckCard: React.FC<DeckCardProps> = ({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                onPhotoIdxChange(safeIdx < images.length - 1 ? safeIdx + 1 : 0);
+                handleNextPhoto();
               }}
-              className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-black/55 hover:bg-black/80 text-white transition-colors"
+              disabled={safeIdx === images.length - 1}
+              className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-black/55 hover:bg-black/80 text-white transition-colors disabled:cursor-not-allowed disabled:opacity-30"
               aria-label={t('nextPhoto')}
             >
               <ChevronRight className="w-5 h-5" />
@@ -278,6 +314,14 @@ const DeckCard: React.FC<DeckCardProps> = ({
               className="absolute top-24 right-6 bg-rose-600/95 text-white px-4 py-1.5 rounded-xl font-[var(--font-display)] text-lg font-bold tracking-wide rotate-12 pointer-events-none shadow-lg"
             >
               {t('stampPass')}
+            </motion.div>
+            <motion.div
+              style={{ opacity: wantOpacity }}
+              className="absolute inset-0 flex items-center justify-center pointer-events-none"
+            >
+              <span className="px-4 py-1.5 rounded-xl bg-amber-400/95 text-[#0B0D11] font-[var(--font-display)] text-lg font-bold tracking-wide shadow-lg">
+                {t('voteWant')}
+              </span>
             </motion.div>
           </>
         )}
@@ -318,9 +362,11 @@ const DeckCard: React.FC<DeckCardProps> = ({
 export const SwipeDeck: React.FC<SwipeDeckProps> = ({
   listings,
   votesByListing,
+  historyIds,
   isGroupAdmin,
   onVote,
   onUndoVote,
+  onClearHistory,
   onOpenDetail,
   onOpenAddListing,
   onGoToListings,
@@ -329,7 +375,6 @@ export const SwipeDeck: React.FC<SwipeDeckProps> = ({
   const [reviewAllMode, setReviewAllMode] = useState(false);
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [optimisticVotes, setOptimisticVotes] = useState<Record<string, VoteDecision>>({});
-  const [historyIds, setHistoryIds] = useState<string[]>([]);
   const [wantBurstKey, setWantBurstKey] = useState<number | null>(null);
   const exitDirsRef = useRef<Record<string, VoteDecision>>({});
   const stackVariants = useMemo(() => createStackVariants(exitDirsRef), []);
@@ -407,8 +452,6 @@ export const SwipeDeck: React.FC<SwipeDeckProps> = ({
       setWantBurstKey(Date.now());
     }
 
-    setHistoryIds((prev) => [...prev, car.id]);
-
     if (reviewAllMode) {
       setDismissedIds((prev) => (prev.includes(car.id) ? prev : [...prev, car.id]));
     } else {
@@ -433,9 +476,13 @@ export const SwipeDeck: React.FC<SwipeDeckProps> = ({
     if (historyIds.length === 0) return;
     const lastId = historyIds[historyIds.length - 1];
     const lastCar = listings.find((l) => l.id === lastId);
-    setHistoryIds((prev) => prev.slice(0, -1));
     if (reviewAllMode) {
       setDismissedIds((prev) => prev.filter((id) => id !== lastId));
+      if (lastCar && votesByListing[lastId]) {
+        onUndoVote(lastCar).catch((err) => {
+          console.error('Failed to undo vote:', err);
+        });
+      }
       return;
     }
     setOptimisticVotes((prev) => {
@@ -592,7 +639,7 @@ export const SwipeDeck: React.FC<SwipeDeckProps> = ({
                     type="button"
                     onClick={() => {
                       setDismissedIds([]);
-                      setHistoryIds([]);
+                      onClearHistory();
                       setReviewAllMode(true);
                     }}
                     className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#1B1F27] hover:bg-[#222732] border border-white/[0.08] text-[#F4F5F7] text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"

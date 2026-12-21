@@ -66,7 +66,8 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`dark ${outfit.variable} ${plusJakarta.variable} ${jetbrainsMono.variable}`}
+      data-theme="dark"
+      className={`${outfit.variable} ${plusJakarta.variable} ${jetbrainsMono.variable}`}
       suppressHydrationWarning
     >
       <body className="bg-[#0B0D11] text-[#F4F5F7] antialiased selection:bg-[#F59E0B]/30 selection:text-[#F4F5F7]">

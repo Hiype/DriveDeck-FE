@@ -6,9 +6,14 @@ import {
   computeVoteDelta,
   extractInviteCode,
   extractSharedUrlFromSearch,
+  findLastGroupSwipeHistoryEntry,
   filterAndSortListings,
   formatPrice,
+  getDeckPhotoTapAction,
+  getAdjacentPhotoIndex,
+  getGroupSwipeHistoryIds,
   resolveAllowedAppView,
+  resolveDeckSwipeDecision,
   resolveGroupAdminStatus,
   sortLeaderboard,
 } from './deckUtils';
@@ -38,6 +43,7 @@ const MOCK_CARS: CarListing[] = [
     wantCount: 0,
     likeCount: 2,
     passCount: 0,
+    createdAt: '2024-01-01T00:00:00.000Z',
   },
   {
     id: 'car-2',
@@ -63,6 +69,7 @@ const MOCK_CARS: CarListing[] = [
     wantCount: 2,
     likeCount: 0,
     passCount: 0,
+    createdAt: '2024-03-01T00:00:00.000Z',
   },
   {
     id: 'car-3',
@@ -88,6 +95,7 @@ const MOCK_CARS: CarListing[] = [
     wantCount: 0,
     likeCount: 1,
     passCount: 1,
+    createdAt: '2024-02-01T00:00:00.000Z',
   },
 ];
 
@@ -95,6 +103,40 @@ test('formatPrice formats currency and falls back gracefully', () => {
   assert.equal(formatPrice(0, 'EUR'), 'Price on request');
   assert.match(formatPrice(89500, '€'), /89,500/);
   assert.match(formatPrice(54900, 'USD'), /\$54,900/);
+});
+
+test('getAdjacentPhotoIndex stops at both ends and clamps invalid indices', () => {
+  assert.equal(getAdjacentPhotoIndex(0, 'previous', 3), 0);
+  assert.equal(getAdjacentPhotoIndex(0, 'next', 3), 1);
+  assert.equal(getAdjacentPhotoIndex(2, 'next', 3), 2);
+  assert.equal(getAdjacentPhotoIndex(2, 'previous', 3), 1);
+  assert.equal(getAdjacentPhotoIndex(-1, 'previous', 3), 0);
+  assert.equal(getAdjacentPhotoIndex(8, 'next', 3), 2);
+  assert.equal(getAdjacentPhotoIndex(0, 'next', 0), 0);
+});
+
+test('deck swipe decisions match Android distance and velocity thresholds', () => {
+  assert.equal(resolveDeckSwipeDecision({ offsetX: 105, offsetY: 0, velocityX: 0, velocityY: 0 }), 'like');
+  assert.equal(resolveDeckSwipeDecision({ offsetX: -105, offsetY: 0, velocityX: 0, velocityY: 0 }), 'pass');
+  assert.equal(resolveDeckSwipeDecision({ offsetX: 0, offsetY: -113, velocityX: 0, velocityY: 0 }), 'want');
+  assert.equal(resolveDeckSwipeDecision({ offsetX: 0, offsetY: -25, velocityX: 0, velocityY: -901 }), 'want');
+  assert.equal(resolveDeckSwipeDecision({ offsetX: 25, offsetY: 0, velocityX: 901, velocityY: 0 }), 'like');
+  assert.equal(resolveDeckSwipeDecision({ offsetX: -25, offsetY: 0, velocityX: -901, velocityY: 0 }), 'pass');
+  assert.equal(resolveDeckSwipeDecision({ offsetX: 104, offsetY: 0, velocityX: 0, velocityY: 0 }), null);
+  assert.equal(resolveDeckSwipeDecision({ offsetX: 0, offsetY: -112, velocityX: 0, velocityY: 0 }), null);
+  assert.equal(resolveDeckSwipeDecision({ offsetX: 105, offsetY: -140, velocityX: 0, velocityY: 0 }), 'like');
+  assert.equal(resolveDeckSwipeDecision({ offsetX: 103, offsetY: -111, velocityX: 0, velocityY: 0 }), null);
+  assert.equal(resolveDeckSwipeDecision({ offsetX: 0, offsetY: 70, velocityX: 0, velocityY: 0 }), null);
+  assert.equal(resolveDeckSwipeDecision({ offsetX: 0, offsetY: -23, velocityX: 0, velocityY: -899 }), null);
+});
+
+test('photo tap zones match Android and require multiple photos to navigate', () => {
+  assert.equal(getDeckPhotoTapAction(0.29, 2), 'previous');
+  assert.equal(getDeckPhotoTapAction(0.3, 2), 'detail');
+  assert.equal(getDeckPhotoTapAction(0.7, 2), 'detail');
+  assert.equal(getDeckPhotoTapAction(0.71, 2), 'next');
+  assert.equal(getDeckPhotoTapAction(0.1, 1), 'detail');
+  assert.equal(getDeckPhotoTapAction(0.9, 0), 'detail');
 });
 
 test('extractInviteCode parses URLs and raw codes', () => {
@@ -158,6 +200,19 @@ test('computeUndoVoteDelta reverts each vote decision cleanly', () => {
   });
 });
 
+test('group swipe history stays scoped to a group and finds the latest matching vote', () => {
+  const history = [
+    { id: 1, groupId: 'grp-1', listingId: 'car-1' },
+    { id: 2, groupId: 'grp-2', listingId: 'car-1' },
+    { id: 3, groupId: 'grp-1', listingId: 'car-2' },
+    { id: 4, groupId: 'grp-1', listingId: 'car-1' },
+  ];
+
+  assert.deepEqual(getGroupSwipeHistoryIds(history, 'grp-1'), ['car-1', 'car-2', 'car-1']);
+  assert.equal(findLastGroupSwipeHistoryEntry(history, 'grp-1', 'car-1')?.id, 4);
+  assert.equal(findLastGroupSwipeHistoryEntry(history, 'grp-2', 'missing'), undefined);
+});
+
 test('filterAndSortListings keeps starred "want" cars pinned at the top and applies filters', () => {
   const votes: Record<string, ListingVote> = {
     'car-3': {
@@ -200,6 +255,17 @@ test('filterAndSortListings keeps starred "want" cars pinned at the top and appl
   );
   assert.equal(searchFeature.length, 1);
   assert.equal(searchFeature[0].id, 'car-2');
+});
+
+test('filterAndSortListings sorts by creation time for the newest option', () => {
+  const unvotedNewest = filterAndSortListings(
+    MOCK_CARS,
+    { 'car-3': { id: 'car-3_u1', uid: 'u1', listingId: 'car-3', groupId: 'grp-1', decision: 'want', weight: 3 } },
+    { voteFilter: 'unvoted' },
+    'newest'
+  );
+
+  assert.deepEqual(unvotedNewest.map((car) => car.id), ['car-2', 'car-1']);
 });
 
 test('sortLeaderboard respects optimistic want votes', () => {

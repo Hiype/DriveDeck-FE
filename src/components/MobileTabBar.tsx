@@ -1,11 +1,12 @@
 import React from 'react';
-import { Info, Layers, ListFilter, User } from 'lucide-react';
+import { Globe, Info, Layers, ListFilter, User } from 'lucide-react';
 import type { AppView } from '../types';
 import { useI18n } from '../i18n';
 
 interface MobileTabBarProps {
   activeView: AppView;
   listingsCount: number;
+  hasActiveGroup: boolean;
   isGroupAdmin: boolean;
   onNavigate: (view: AppView) => void;
 }
@@ -13,12 +14,16 @@ interface MobileTabBarProps {
 export const MobileTabBar: React.FC<MobileTabBarProps> = ({
   activeView,
   listingsCount,
+  hasActiveGroup,
   isGroupAdmin,
   onNavigate,
 }) => {
   const { t } = useI18n();
   const items: Array<{ id: AppView; label: string; icon: React.ReactNode }> = [
-    { id: 'swipe', label: t('navSwipeShort'), icon: <Layers className="w-5 h-5" /> },
+    { id: 'all-cars', label: 'All cars', icon: <Globe className="w-5 h-5" /> },
+    ...(hasActiveGroup
+      ? [{ id: 'swipe' as const, label: t('navSwipeShort'), icon: <Layers className="w-5 h-5" /> }]
+      : []),
     ...(isGroupAdmin
       ? [
           {
@@ -38,7 +43,10 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
       aria-label="Mobile navigation"
       className="fixed bottom-0 inset-x-0 z-30 md:hidden bg-[#0B0D11]/95 backdrop-blur-md border-t border-white/[0.08] pb-safe px-safe"
     >
-      <div className={`grid ${items.length === 4 ? 'grid-cols-4' : 'grid-cols-3'} h-14 items-center`}>
+      <div
+        className="grid h-14 items-center"
+        style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
+      >
         {items.map((item) => {
           const isActive = activeView === item.id;
           return (

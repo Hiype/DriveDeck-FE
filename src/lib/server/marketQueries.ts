@@ -1,12 +1,14 @@
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   gte,
   ilike,
   inArray,
   isNotNull,
+  isNull,
   lt,
   lte,
   or,
@@ -14,12 +16,11 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import { z } from 'zod';
-import { schema } from '@/src/db';
+import { getDb, schema } from '@/src/db';
 import type {
   EngineType,
   MarketFilterCriteria,
   MarketListing,
-  MarketSortOption,
   SellerType,
   TransmissionType,
   VoteDecision,
@@ -55,9 +56,6 @@ export const marketFilterSchema = z.object({
   hasVin: z.boolean().optional(),
   featuresQuery: z.string().max(100).optional(),
   postedWithinDays: z.number().int().min(1).max(365).optional(),
-  sort: z
-    .enum(['newest', 'price_asc', 'price_desc', 'year_desc', 'mileage_asc', 'power_desc'])
-    .optional(),
 });
 
 export function hasActiveMetricFilters(filters: MarketFilterCriteria): boolean {
@@ -87,8 +85,7 @@ export function hasActiveMetricFilters(filters: MarketFilterCriteria): boolean {
       filters.onlyPriceDrops ||
       filters.hasVin ||
       (filters.featuresQuery && filters.featuresQuery.trim()) ||
-      filters.postedWithinDays !== undefined ||
-      (filters.sort && filters.sort !== 'newest')
+      filters.postedWithinDays !== undefined
   );
 }
 
@@ -213,27 +210,6 @@ export function buildMarketFilterConditions(filters: MarketFilterCriteria): SQL[
   return conditions;
 }
 
-export function buildMarketSortOrder(sort: MarketSortOption = 'newest') {
-  switch (sort) {
-    case 'price_asc':
-      return [asc(schema.marketListings.priceEur), desc(schema.marketListings.firstSeenAt)];
-    case 'price_desc':
-      return [desc(schema.marketListings.priceEur), desc(schema.marketListings.firstSeenAt)];
-    case 'year_desc':
-      return [desc(schema.marketListings.year), desc(schema.marketListings.firstSeenAt)];
-    case 'mileage_asc':
-      return [asc(schema.marketListings.mileageKm), desc(schema.marketListings.firstSeenAt)];
-    case 'power_desc':
-      return [
-        sql`${schema.marketListings.powerKw} DESC NULLS LAST`,
-        desc(schema.marketListings.firstSeenAt),
-      ];
-    case 'newest':
-    default:
-      return [desc(schema.marketListings.firstSeenAt), desc(schema.marketListings.id)];
-  }
-}
-
 export function parseMarketFiltersFromSearchParams(params: URLSearchParams): MarketFilterCriteria {
   const splitList = (key: string): string[] | undefined => {
     const raw = params.get(key);
@@ -278,7 +254,6 @@ export function parseMarketFiltersFromSearchParams(params: URLSearchParams): Mar
     hasVin: params.get('hasVin') === 'true' ? true : undefined,
     featuresQuery: params.get('featuresQuery') || undefined,
     postedWithinDays: numParam('postedWithinDays'),
-    sort: (params.get('sort') as MarketSortOption | null) || undefined,
   };
 
   const parsed = marketFilterSchema.safeParse(candidate);
@@ -319,6 +294,8 @@ export function mapMarketListingRow(row: {
   removedAt?: Date | null;
   userDecision?: VoteDecision | null;
   userVotedAt?: Date | null;
+  recommendationReasons?: string[];
+  recommendationPosition?: number;
 }): MarketListing {
   return {
     id: row.id,
@@ -354,6 +331,12 @@ export function mapMarketListingRow(row: {
     removedAt: row.removedAt ? row.removedAt.toISOString() : null,
     userDecision: row.userDecision ?? null,
     userVotedAt: row.userVotedAt ? row.userVotedAt.toISOString() : null,
+    ...(row.recommendationReasons
+      ? { recommendationReasons: row.recommendationReasons }
+      : {}),
+    ...(row.recommendationPosition !== undefined
+      ? { recommendationPosition: row.recommendationPosition }
+      : {}),
   };
 }
 
@@ -363,6 +346,79 @@ export function buildNotInCursorCondition(offset: number): number {
 
 export function isPriceDropped(priceEur: number, previousPriceEur: number | null): boolean {
   return previousPriceEur !== null && previousPriceEur > 0 && priceEur < previousPriceEur;
+}
+
+export type ListingStatsResult = {
+  uniqueViews: number;
+  totalViews: number;
+  likeCount: number;
+  wantCount: number;
+};
+
+export type PriceHistoryResult = {
+  priceEur: number;
+  recordedAt: Date;
+};
+
+export async function getListingStats(
+  db: ReturnType<typeof getDb>,
+  marketListingId: string
+): Promise<ListingStatsResult> {
+  const [uniqueRow] = await db
+    .select({ uniqueViews: count(sql`distinct ${schema.listingViews.userId}`) })
+    .from(schema.listingViews)
+    .where(
+      and(
+        eq(schema.listingViews.marketListingId, marketListingId),
+        isNotNull(schema.listingViews.userId)
+      )
+    );
+
+  const [totalRow] = await db
+    .select({ totalViews: count() })
+    .from(schema.listingViews)
+    .where(eq(schema.listingViews.marketListingId, marketListingId));
+
+  const [likeRow] = await db
+    .select({ likeCount: count() })
+    .from(schema.marketVotes)
+    .where(
+      and(
+        eq(schema.marketVotes.marketListingId, marketListingId),
+        eq(schema.marketVotes.decision, 'like')
+      )
+    );
+
+  const [wantRow] = await db
+    .select({ wantCount: count() })
+    .from(schema.marketVotes)
+    .where(
+      and(
+        eq(schema.marketVotes.marketListingId, marketListingId),
+        eq(schema.marketVotes.decision, 'want')
+      )
+    );
+
+  return {
+    uniqueViews: Number(uniqueRow?.uniqueViews ?? 0),
+    totalViews: Number(totalRow?.totalViews ?? 0),
+    likeCount: Number(likeRow?.likeCount ?? 0),
+    wantCount: Number(wantRow?.wantCount ?? 0),
+  };
+}
+
+export async function getListingPriceHistory(
+  db: ReturnType<typeof getDb>,
+  marketListingId: string
+): Promise<PriceHistoryResult[]> {
+  return db
+    .select({
+      priceEur: schema.listingPriceHistory.priceEur,
+      recordedAt: schema.listingPriceHistory.recordedAt,
+    })
+    .from(schema.listingPriceHistory)
+    .where(eq(schema.listingPriceHistory.marketListingId, marketListingId))
+    .orderBy(asc(schema.listingPriceHistory.recordedAt));
 }
 
 export { lt };

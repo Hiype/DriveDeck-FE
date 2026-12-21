@@ -15,6 +15,7 @@ import type {
   ExtractionMode,
   GroupRole,
   MarketFilterCriteria,
+  MarketRecommendationProfile,
   MarketSourceCategory,
   PlanTier,
   SellerType,
@@ -74,7 +75,10 @@ export const account = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index('account_user_id_idx').on(table.userId)]
+  (table) => [
+    index('account_user_id_idx').on(table.userId),
+    index('account_provider_account_idx').on(table.providerId, table.accountId),
+  ]
 );
 
 export const verification = pgTable(
@@ -293,6 +297,7 @@ export const scraperRuns = pgTable(
   (table) => [
     index('scraper_runs_status_created_idx').on(table.status, table.createdAt),
     index('scraper_runs_source_created_idx').on(table.sourceSlug, table.createdAt),
+    index('scraper_runs_created_at_idx').on(table.createdAt),
   ]
 );
 
@@ -336,6 +341,7 @@ export const marketListings = pgTable(
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
     removedAt: timestamp('removed_at', { withTimezone: true }),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    ssComCreatedAt: timestamp('ss_com_created_at', { withTimezone: true }),
   },
   (table) => [
     uniqueIndex('market_listings_source_external_unique').on(table.sourceSlug, table.externalId),
@@ -344,6 +350,43 @@ export const marketListings = pgTable(
     index('market_listings_active_make_year_idx').on(table.isActive, table.make, table.year),
     index('market_listings_active_mileage_idx').on(table.isActive, table.mileageKm),
     index('market_listings_canonical_hash_idx').on(table.canonicalUrlHash),
+  ]
+);
+
+export const listingPriceHistory = pgTable(
+  'listing_price_history',
+  {
+    id: text('id').primaryKey().notNull(),
+    marketListingId: text('market_listing_id')
+      .notNull()
+      .references(() => marketListings.id, { onDelete: 'cascade' }),
+    priceEur: doublePrecision('price_eur').notNull().default(0),
+    recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('listing_price_history_listing_idx').on(table.marketListingId, table.recordedAt),
+  ]
+);
+
+export const listingViews = pgTable(
+  'listing_views',
+  {
+    id: text('id').primaryKey().notNull(),
+    marketListingId: text('market_listing_id').references(
+      () => marketListings.id,
+      { onDelete: 'cascade' }
+    ),
+    groupListingId: text('group_listing_id').references(() => listings.id, {
+      onDelete: 'cascade',
+    }),
+    userId: text('user_id').references(() => user.id, { onDelete: 'cascade' }),
+    viewType: text('view_type').notNull(),
+    viewedAt: timestamp('viewed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('listing_views_market_idx').on(table.marketListingId, table.viewedAt),
+    index('listing_views_group_idx').on(table.groupListingId, table.viewedAt),
+    index('listing_views_user_idx').on(table.userId, table.viewedAt),
   ]
 );
 
@@ -363,6 +406,12 @@ export const marketVotes = pgTable(
   (table) => [
     primaryKey({ columns: [table.userId, table.marketListingId] }),
     index('market_votes_user_decision_idx').on(table.userId, table.decision, table.updatedAt),
+    index('market_votes_listing_decision_idx').on(table.marketListingId, table.decision),
+    index('market_votes_updated_listing_decision_idx').on(
+      table.updatedAt,
+      table.marketListingId,
+      table.decision
+    ),
   ]
 );
 
@@ -381,6 +430,110 @@ export const marketFilterPresets = pgTable(
   (table) => [index('market_filter_presets_user_idx').on(table.userId)]
 );
 
+export const marketFilterUsage = pgTable(
+  'market_filter_usage',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    filters: jsonb('filters').$type<MarketFilterCriteria>().notNull(),
+    appliedAt: timestamp('applied_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('market_filter_usage_user_applied_idx').on(table.userId, table.appliedAt),
+    index('market_filter_usage_applied_idx').on(table.appliedAt),
+  ]
+);
+
+export const marketFeedSessions = pgTable(
+  'market_feed_sessions',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    filters: jsonb('filters').$type<MarketFilterCriteria>().notNull(),
+    profileSnapshot: jsonb('profile_snapshot').$type<MarketRecommendationProfile>().notNull(),
+    algorithmVersion: text('algorithm_version').notNull(),
+    sharedSignalSnapshotAt: timestamp('shared_signal_snapshot_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    index('market_feed_sessions_user_created_idx').on(table.userId, table.createdAt),
+    index('market_feed_sessions_expires_idx').on(table.expiresAt),
+  ]
+);
+
+export const marketRecommendationSignalRefreshes = pgTable('market_recommendation_signal_refreshes', {
+  snapshotAt: timestamp('snapshot_at', { withTimezone: true }).primaryKey(),
+});
+
+export const marketRecommendationSignalSnapshots = pgTable(
+  'market_recommendation_signal_snapshots',
+  {
+    marketListingId: text('market_listing_id')
+      .notNull()
+      .references(() => marketListings.id, { onDelete: 'cascade' }),
+    snapshotAt: timestamp('snapshot_at', { withTimezone: true })
+      .notNull()
+      .references(() => marketRecommendationSignalRefreshes.snapshotAt, { onDelete: 'cascade' }),
+    likes: doublePrecision('likes').notNull().default(0),
+    wants: doublePrecision('wants').notNull().default(0),
+    impressions: doublePrecision('impressions').notNull().default(0),
+  },
+  (table) => [
+    primaryKey({ columns: [table.marketListingId, table.snapshotAt] }),
+    index('market_recommendation_signal_snapshot_at_idx').on(table.snapshotAt),
+  ]
+);
+
+export const marketFeedSessionItems = pgTable(
+  'market_feed_session_items',
+  {
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => marketFeedSessions.id, { onDelete: 'cascade' }),
+    marketListingId: text('market_listing_id')
+      .notNull()
+      .references(() => marketListings.id, { onDelete: 'cascade' }),
+    rankPosition: integer('rank_position').notNull(),
+    score: doublePrecision('score').notNull(),
+    recommendationReasons: jsonb('recommendation_reasons').$type<string[]>().notNull().default([]),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.marketListingId] }),
+    uniqueIndex('market_feed_session_items_position_unique').on(table.sessionId, table.rankPosition),
+  ]
+);
+
+export const marketImpressions = pgTable(
+  'market_impressions',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    marketListingId: text('market_listing_id')
+      .notNull()
+      .references(() => marketListings.id, { onDelete: 'cascade' }),
+    feedSessionId: text('feed_session_id').notNull(),
+    algorithmVersion: text('algorithm_version').notNull(),
+    position: integer('position').notNull(),
+    shownAt: timestamp('shown_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('market_impressions_session_listing_unique').on(
+      table.feedSessionId,
+      table.marketListingId
+    ),
+    index('market_impressions_listing_shown_idx').on(table.marketListingId, table.shownAt),
+    index('market_impressions_user_shown_idx').on(table.userId, table.shownAt),
+    index('market_impressions_shown_listing_idx').on(table.shownAt, table.marketListingId),
+  ]
+);
+
 export const schema = {
   user,
   session,
@@ -397,5 +550,12 @@ export const schema = {
   scraperRuns,
   marketListings,
   marketVotes,
+  listingPriceHistory,
+  listingViews,
   marketFilterPresets,
+  marketFilterUsage,
+  marketFeedSessions,
+  marketRecommendationSignalRefreshes,
+  marketRecommendationSignalSnapshots,
+  marketImpressions,
 };

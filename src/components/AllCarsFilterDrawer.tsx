@@ -7,7 +7,6 @@ import type {
   MarketFilterCriteria,
   MarketFilterOptions,
   MarketFilterPreset,
-  MarketSortOption,
   SellerType,
   TransmissionType,
 } from '../types';
@@ -40,15 +39,6 @@ const TRANSMISSIONS: TransmissionType[] = ['Automatic', 'Manual'];
 const SELLER_TYPES: Array<{ id: SellerType; label: string }> = [
   { id: 'private', label: 'Private seller' },
   { id: 'dealer', label: 'Dealer / Lot' },
-];
-
-const SORT_OPTIONS: Array<{ id: MarketSortOption; label: string }> = [
-  { id: 'newest', label: 'Newest listed' },
-  { id: 'price_asc', label: 'Price: Low to high' },
-  { id: 'price_desc', label: 'Price: High to low' },
-  { id: 'year_desc', label: 'Newest year' },
-  { id: 'mileage_asc', label: 'Lowest mileage' },
-  { id: 'power_desc', label: 'Highest power' },
 ];
 
 function toggleItem<T extends string>(list: T[] | undefined, value: T): T[] | undefined {
@@ -195,8 +185,8 @@ export const AllCarsFilterDrawer: React.FC<AllCarsFilterDrawerProps> = ({
             )}
           </div>
 
-          {/* Search & Sort */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Search */}
+          <div className="grid grid-cols-1 gap-3">
             <label className="space-y-1.5 block">
               <span className="text-xs font-medium text-[#A1A8B3]">Keyword</span>
               <input
@@ -208,25 +198,6 @@ export const AllCarsFilterDrawer: React.FC<AllCarsFilterDrawerProps> = ({
                 placeholder="e.g. X5, Octavia, hybrid"
                 className="w-full min-h-[40px] rounded-xl bg-[#161B24] border border-white/[0.09] px-3 text-xs text-[#F4F5F7] placeholder:text-[#6E7787] focus:outline-none focus:border-sky-400/50"
               />
-            </label>
-            <label className="space-y-1.5 block">
-              <span className="text-xs font-medium text-[#A1A8B3]">Sort by</span>
-              <select
-                value={filters.sort || 'newest'}
-                onChange={(e) =>
-                  onChangeFilters({
-                    ...filters,
-                    sort: e.target.value as MarketSortOption,
-                  })
-                }
-                className="w-full min-h-[40px] rounded-xl bg-[#161B24] border border-white/[0.09] px-3 text-xs text-[#F4F5F7] focus:outline-none focus:border-sky-400/50"
-              >
-                {SORT_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
             </label>
           </div>
 

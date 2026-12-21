@@ -257,7 +257,9 @@ export function parseSsComDetailHtml(
     cleanText($('#tdo_31').text(), fullText) ||
     `${fallback?.makeHint || ''} ${fallback?.modelHint || ''}`.trim();
 
-  const { make, model } = splitMakeModel(makeModelRaw, fallback?.makeHint, fallback?.modelHint);
+  const parsedMakeModel = splitMakeModel(makeModelRaw, fallback?.makeHint, fallback?.modelHint);
+  const make = parsedMakeModel.make;
+  const model = getSpec(specs, ['modelis', 'model']) || parsedMakeModel.model;
 
   const yearRaw =
     getSpec(specs, ['izlaiduma gads', 'gads', 'year']) || cleanText($('#tdo_18').text(), fullText);
@@ -376,6 +378,7 @@ export function parseSsComDetailHtml(
     images,
     categorizedFeatures,
     description: descriptionRaw || fallback?.summary || '',
+    ssComCreatedAt: extractSsComCreatedAt($),
   };
 }
 
@@ -418,4 +421,67 @@ function titleCaseSlug(slug: string): string {
     .replace(/[-_]+/g, ' ')
     .replace(/\b\w/g, (ch) => ch.toUpperCase())
     .trim();
+}
+
+/**
+ * Best-effort extraction of the date an ss.com listing was first created/published.
+ * ss.com markup varies, so this scans the visible text for a date near common
+ * creation/publish labels and returns an ISO string, or null when not detectable.
+ * Selector should be confirmed against a live ss.com detail page.
+ */
+function extractSsComCreatedAt($: cheerio.CheerioAPI): string | null {
+  const text = $('body')
+    .text()
+    .replace(/\u00a0/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const keywords = [
+    'sludinājums',
+    'sludinajums',
+    'ievadīts',
+    'ievaditis',
+    'publicēts',
+    'publicets',
+    'pievienots',
+    'datums',
+    'created',
+    'published',
+    'posted',
+  ];
+
+  const lower = text.toLowerCase();
+  const hasKeyword = keywords.some((k) => lower.includes(k));
+  if (!hasKeyword) return null;
+
+  // Match DD.MM.YYYY, DD.MM.YY, YYYY-MM-DD
+  const dateRegex = /(\d{1,2})\.(\d{1,2})\.(\d{2,4})|(\d{4})-(\d{1,2})-(\d{1,2})/g;
+  let match: RegExpExecArray | null;
+  while ((match = dateRegex.exec(text)) !== null) {
+    let year: number;
+    let month: number;
+    let day: number;
+    if (match[4] !== undefined) {
+      // YYYY-MM-DD
+      year = Number.parseInt(match[4], 10);
+      month = Number.parseInt(match[5], 10);
+      day = Number.parseInt(match[6], 10);
+    } else {
+      day = Number.parseInt(match[1], 10);
+      month = Number.parseInt(match[2], 10);
+      year = Number.parseInt(match[3], 10);
+      if (year < 100) year += 2000;
+    }
+    if (
+      year >= 1900 &&
+      year <= 2100 &&
+      month >= 1 &&
+      month <= 12 &&
+      day >= 1 &&
+      day <= 31
+    ) {
+      return new Date(Date.UTC(year, month - 1, day)).toISOString();
+    }
+  }
+  return null;
 }

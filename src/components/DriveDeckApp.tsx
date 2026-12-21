@@ -56,10 +56,21 @@ import {
   computeUndoVoteDelta,
   computeVoteDelta,
   extractSharedUrlFromSearch,
+  findLastGroupSwipeHistoryEntry,
+  getGroupSwipeHistoryIds,
   resolveAllowedAppView,
   resolveGroupAdminStatus,
+  type GroupSwipeHistoryEntry,
+  type SortOption,
+  type VoteFilterOption,
 } from '../lib/deckUtils';
 import { trackEvent, trackPageView } from '../lib/analytics';
+import {
+  DEFAULT_APP_PREFERENCES,
+  readBrowserAppPreferences,
+  writeBrowserAppPreferences,
+  type AppPreferences,
+} from '../lib/appPreferences';
 
 import { BrandMark } from './BrandMark';
 import { LandingPreview } from './LandingPreview';
@@ -88,7 +99,7 @@ import { OfflineIndicator } from './PWAInstallButton';
 import { useI18n } from '../i18n';
 
 export function DriveDeckApp() {
-  const { t } = useI18n();
+  const { t, setLang } = useI18n();
   const [hydrated, setHydrated] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<SessionUser | null>(null);
@@ -117,6 +128,11 @@ export function DriveDeckApp() {
   const [groupMembers, setGroupMembers] = useState<GroupMember[]>([]);
   const [listings, setListings] = useState<CarListing[]>([]);
   const [votes, setVotes] = useState<ListingVote[]>([]);
+  const [groupSwipeHistory, setGroupSwipeHistory] = useState<GroupSwipeHistoryEntry[]>([]);
+  const [listingsSearchQuery, setListingsSearchQuery] = useState('');
+  const [listingsVoteFilter, setListingsVoteFilter] = useState<VoteFilterOption>('all');
+  const [listingsSort, setListingsSort] = useState<SortOption>('votes');
+  const [appPreferences, setAppPreferences] = useState(DEFAULT_APP_PREFERENCES);
 
   const [activeView, setActiveView] = useState<AppView>('swipe');
   const [selectedListingId, setSelectedListingId] = useState<string | null>(null);
@@ -132,6 +148,7 @@ export function DriveDeckApp() {
   const [pendingSharedUrl, setPendingSharedUrl] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   const refreshTimerRef = useRef<number | null>(null);
+  const nextGroupSwipeHistoryIdRef = useRef(0);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -139,6 +156,27 @@ export function DriveDeckApp() {
       setToast((prev) => (prev === msg ? null : prev));
     }, 3400);
   }, []);
+
+  const updateAppPreferences = (changes: Partial<AppPreferences>) => {
+    if (changes.appLockEnabled !== undefined) {
+      setPasskeyLockActive(changes.appLockEnabled);
+    }
+    setAppPreferences((current) => ({ ...current, ...changes }));
+  };
+
+  const resetAppPreferences = () => {
+    setAppPreferences({ ...DEFAULT_APP_PREFERENCES });
+    setPasskeyLockActive(false);
+    setPasskeyLocked(false);
+    setActiveView('swipe');
+    setActiveGroupId(null);
+    setLang('en');
+    try {
+      localStorage.removeItem('drivedeck_active_group');
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   const clearSignedInState = useCallback(() => {
     setUser(null);
@@ -149,6 +187,10 @@ export function DriveDeckApp() {
     setActiveGroupId(null);
     setListings([]);
     setVotes([]);
+    setGroupSwipeHistory([]);
+    setListingsSearchQuery('');
+    setListingsVoteFilter('all');
+    setListingsSort('votes');
     setGroupMembers([]);
     setActiveGroupDoc(null);
     setUserPasskeys([]);
@@ -182,6 +224,9 @@ export function DriveDeckApp() {
       if (data.passkeys.length === 0) {
         setPasskeyLockActive(false);
         setPasskeyLocked(false);
+        setAppPreferences((current) =>
+          current.appLockEnabled ? { ...current, appLockEnabled: false } : current
+        );
       }
       return data.user;
     } catch (err) {
@@ -228,11 +273,13 @@ export function DriveDeckApp() {
   useEffect(() => {
     const search = window.location.search;
     const params = new URLSearchParams(search);
+    const storedPreferences = readBrowserAppPreferences();
+    setAppPreferences(storedPreferences);
 
     setPendingAuthAction(parseAuthActionParams(search));
     setPendingInvite(params.get('invite') || '');
     setPendingSharedUrl(extractSharedUrlFromSearch(search));
-    setPasskeyLocked(isPasskeyLockActive());
+    setPasskeyLocked(storedPreferences.appLockEnabled || isPasskeyLockActive());
 
     try {
       setActiveGroupId(localStorage.getItem('drivedeck_active_group'));
@@ -243,6 +290,8 @@ export function DriveDeckApp() {
     const requestedView = params.get('view');
     if (requestedView === 'all-cars' || requestedView === 'profile' || requestedView === 'about') {
       setActiveView(requestedView);
+    } else if (storedPreferences.allCarsSelected) {
+      setActiveView('all-cars');
     }
     if (params.get('checkout') === 'success') {
       showToast('Subscription confirmed. Welcome to All cars!');
@@ -264,6 +313,54 @@ export function DriveDeckApp() {
 
     setHydrated(true);
   }, [showToast]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    writeBrowserAppPreferences(appPreferences);
+  }, [appPreferences, hydrated]);
+
+  useEffect(() => {
+    if (user && passkeysLoaded && userPasskeys.length > 0 && appPreferences.appLockEnabled) {
+      setPasskeyLockActive(true);
+    }
+  }, [appPreferences.appLockEnabled, passkeysLoaded, user, userPasskeys.length]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const allCarsSelected =
+      activeView === 'all-cars'
+        ? true
+        : activeView === 'swipe' || activeView === 'listings'
+          ? false
+          : null;
+    if (allCarsSelected === null) return;
+    setAppPreferences((current) =>
+      current.allCarsSelected === allCarsSelected
+        ? current
+        : { ...current, allCarsSelected }
+    );
+  }, [activeView, hydrated]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.themeMode = appPreferences.themeMode;
+    root.style.setProperty('--accent-light', appPreferences.lightAccentHex);
+    root.style.setProperty('--accent-dark', appPreferences.darkAccentHex);
+
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: light)');
+    const updateTheme = () => {
+      const isLight =
+        appPreferences.themeMode === 'light' ||
+        (appPreferences.themeMode === 'system' && mediaQuery.matches);
+      root.dataset.theme = isLight ? 'light' : 'dark';
+      document
+        .querySelector('meta[name="theme-color"]')
+        ?.setAttribute('content', isLight ? '#F5F5F3' : '#0A0A0B');
+    };
+    updateTheme();
+    mediaQuery.addEventListener('change', updateTheme);
+    return () => mediaQuery.removeEventListener('change', updateTheme);
+  }, [appPreferences.darkAccentHex, appPreferences.lightAccentHex, appPreferences.themeMode]);
 
   // Load auth provider flags and active session once hydrated
   useEffect(() => {
@@ -596,9 +693,15 @@ export function DriveDeckApp() {
     const prevVotes = votes;
     const prevVote = votesByListing[listing.id];
     const delta = computeVoteDelta(decision, prevVote?.decision);
+    const historyEntry: GroupSwipeHistoryEntry = {
+      id: ++nextGroupSwipeHistoryIdRef.current,
+      groupId: activeGroupId,
+      listingId: listing.id,
+    };
     trackEvent('car_vote', { decision, context: 'group' });
 
     // Optimistic update with automatic rollback on failure
+    setGroupSwipeHistory((current) => [...current, historyEntry]);
     setVotes((current) => {
       const filtered = current.filter(
         (v) => !(v.listingId === listing.id && v.uid === user.id)
@@ -643,6 +746,7 @@ export function DriveDeckApp() {
     } catch (err) {
       setListings(prevListings);
       setVotes(prevVotes);
+      setGroupSwipeHistory((current) => current.filter((entry) => entry.id !== historyEntry.id));
       showToast(err instanceof Error ? err.message : t('errAuthGeneric'));
     }
   };
@@ -651,6 +755,11 @@ export function DriveDeckApp() {
     if (!user || !activeGroupId) return;
     const prevVote = votesByListing[listing.id];
     if (!prevVote) return;
+    const historyEntry = findLastGroupSwipeHistoryEntry(
+      groupSwipeHistory,
+      activeGroupId,
+      listing.id
+    );
 
     const prevListings = listings;
     const prevVotes = votes;
@@ -659,6 +768,9 @@ export function DriveDeckApp() {
     setVotes((current) =>
       current.filter((v) => !(v.listingId === listing.id && v.uid === user.id))
     );
+    if (historyEntry) {
+      setGroupSwipeHistory((current) => current.filter((entry) => entry.id !== historyEntry.id));
+    }
     setListings((current) =>
       current.map((c) =>
         c.id === listing.id
@@ -683,6 +795,13 @@ export function DriveDeckApp() {
     } catch (err) {
       setListings(prevListings);
       setVotes(prevVotes);
+      if (historyEntry) {
+        setGroupSwipeHistory((current) =>
+          current.some((entry) => entry.id === historyEntry.id)
+            ? current
+            : [...current, historyEntry]
+        );
+      }
       showToast(err instanceof Error ? err.message : t('errAuthGeneric'));
     }
   };
@@ -705,6 +824,9 @@ export function DriveDeckApp() {
     if (!activeGroupId) return;
     await deleteListingApi(activeGroupId, listingId);
     setListings((prev) => prev.filter((c) => c.id !== listingId));
+    setGroupSwipeHistory((current) =>
+      current.filter((entry) => entry.listingId !== listingId)
+    );
     showToast(t('listingRemoved'));
   };
 
@@ -794,7 +916,7 @@ export function DriveDeckApp() {
         onUnlockWithPasskey={async () => {
           await signInWithPasskeyBetterAuth();
           await loadBootstrap();
-          setPasskeyLockActive(false);
+          setPasskeyLockActive(appPreferences.appLockEnabled);
           setPasskeyLocked(false);
           showToast(t('passkeyVerifiedSuccess'));
         }}
@@ -818,6 +940,7 @@ export function DriveDeckApp() {
         isSiteAdmin={isSiteAdmin}
         subscriptionTier={subscription?.effectiveTier ?? 'free'}
         paywallEnabled={subscription?.paywallEnabled ?? false}
+        countryCode={appPreferences.countryCode}
         onNavigate={handleNavigate}
         onSelectGroup={(id) => {
           setActiveGroupId(id);
@@ -861,6 +984,9 @@ export function DriveDeckApp() {
             memberships={memberships}
             subscription={subscription}
             isSiteAdmin={isSiteAdmin}
+            appPreferences={appPreferences}
+            onUpdateAppPreferences={updateAppPreferences}
+            onResetAppPreferences={resetAppPreferences}
             onOpenAllCars={() => setActiveView('all-cars')}
             onOpenAdmin={() => setActiveView('admin')}
             onSendPasswordReset={async () => {
@@ -930,6 +1056,12 @@ export function DriveDeckApp() {
           <ListingsView
             listings={listings}
             votesByListing={votesByListing}
+            searchQuery={listingsSearchQuery}
+            voteFilter={listingsVoteFilter}
+            sortBy={listingsSort}
+            onSearchQueryChange={setListingsSearchQuery}
+            onVoteFilterChange={setListingsVoteFilter}
+            onSortChange={setListingsSort}
             onSelectListing={(car) => setSelectedListingId(car.id)}
             onOpenAddListing={() => {
               setSharedImportUrl('');
@@ -941,9 +1073,16 @@ export function DriveDeckApp() {
             key={activeGroupId || 'none'}
             listings={listings}
             votesByListing={votesByListing}
+            historyIds={getGroupSwipeHistoryIds(groupSwipeHistory, activeGroupId ?? '')}
             isGroupAdmin={isCurrentGroupAdmin}
             onVote={handleVote}
             onUndoVote={handleUndoVote}
+            onClearHistory={() => {
+              if (!activeGroupId) return;
+              setGroupSwipeHistory((current) =>
+                current.filter((entry) => entry.groupId !== activeGroupId)
+              );
+            }}
             onOpenDetail={(car) => setSelectedListingId(car.id)}
             onOpenAddListing={() => {
               setSharedImportUrl('');
@@ -954,14 +1093,13 @@ export function DriveDeckApp() {
         )}
       </main>
 
-      {hasActiveGroup && (
-        <MobileTabBar
-          activeView={activeView}
-          listingsCount={listings.length}
-          isGroupAdmin={isCurrentGroupAdmin}
-          onNavigate={handleNavigate}
-        />
-      )}
+      <MobileTabBar
+        activeView={activeView}
+        listingsCount={listings.length}
+        hasActiveGroup={hasActiveGroup}
+        isGroupAdmin={isCurrentGroupAdmin}
+        onNavigate={handleNavigate}
+      />
 
       <CarDetailModal
         listing={selectedListing}

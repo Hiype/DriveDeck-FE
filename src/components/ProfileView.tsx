@@ -13,10 +13,14 @@ import {
   Lock,
   LogOut,
   Mail,
+  Monitor,
+  Moon,
+  Palette,
   Plus,
   Shield,
   ShieldCheck,
   Smartphone,
+  Sun,
   Sparkles,
   Trash2,
   Users,
@@ -31,6 +35,11 @@ import { openPolarCustomerPortal, startPolarCheckout } from '../lib/marketApi';
 import { isWebAuthnSupported } from '../lib/passkeyClient';
 import { PWAInstallButton } from './PWAInstallButton';
 import { useI18n } from '../i18n';
+import {
+  COUNTRY_OPTIONS,
+  type AppPreferences,
+  type ThemeMode,
+} from '../lib/appPreferences';
 
 interface ProfileViewProps {
   displayName: string;
@@ -42,6 +51,9 @@ interface ProfileViewProps {
   memberships: GroupMembership[];
   subscription?: SubscriptionSummary | null;
   isSiteAdmin?: boolean;
+  appPreferences: AppPreferences;
+  onUpdateAppPreferences: (changes: Partial<AppPreferences>) => void;
+  onResetAppPreferences: () => void;
   onOpenAllCars?: () => void;
   onOpenAdmin?: () => void;
   onSendPasswordReset?: () => Promise<void>;
@@ -63,6 +75,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   memberships,
   subscription = null,
   isSiteAdmin = false,
+  appPreferences,
+  onUpdateAppPreferences,
+  onResetAppPreferences,
   onOpenAllCars,
   onOpenAdmin,
   onSendPasswordReset,
@@ -91,6 +106,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const [showPreferencesResetConfirm, setShowPreferencesResetConfirm] = useState(false);
+  const [preferencesResetConfirmText, setPreferencesResetConfirmText] = useState('');
 
   useEffect(() => {
     setAnalyticsConsent(getStoredAnalyticsConsent());
@@ -309,6 +326,154 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       </div>
 
+      <section className="rounded-2xl bg-[#14171D] border border-white/[0.08] p-5 space-y-5">
+        <div className="flex items-start gap-3">
+          <Palette className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+          <div>
+            <h2 className="text-sm font-semibold text-[#F4F5F7]">Appearance and region</h2>
+            <p className="text-xs text-[#A1A8B3] mt-0.5">Customize the app for your device and country.</p>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-[#A1A8B3]">Theme</p>
+          <div className="grid grid-cols-3 gap-2" role="group" aria-label="Theme mode">
+            {([
+              ['system', 'System', <Monitor key="system" className="w-4 h-4" />],
+              ['light', 'Light', <Sun key="light" className="w-4 h-4" />],
+              ['dark', 'Dark', <Moon key="dark" className="w-4 h-4" />],
+            ] as Array<[ThemeMode, string, React.ReactNode]>).map(([mode, label, icon]) => {
+              const selected = appPreferences.themeMode === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => onUpdateAppPreferences({ themeMode: mode })}
+                  aria-pressed={selected}
+                  className={`min-h-[44px] rounded-xl border flex items-center justify-center gap-2 text-sm font-medium transition-colors ${
+                    selected
+                      ? 'bg-amber-500/15 border-amber-400/60 text-[#F4F5F7]'
+                      : 'bg-[#0B0D11] border-white/[0.08] text-[#A1A8B3] hover:text-[#F4F5F7]'
+                  }`}
+                >
+                  {icon}
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label className="space-y-1.5">
+            <span className="block text-xs font-medium text-[#A1A8B3]">Country / region</span>
+            <select
+              value={appPreferences.countryCode}
+              onChange={(event) =>
+                onUpdateAppPreferences({ countryCode: event.target.value as AppPreferences['countryCode'] })
+              }
+              className="w-full min-h-[44px] rounded-xl bg-[#0B0D11] border border-white/[0.08] px-3 text-sm text-[#F4F5F7] focus:outline-none focus:border-amber-400/60"
+            >
+              {COUNTRY_OPTIONS.map((country) => (
+                <option key={country.code} value={country.code}>
+                  {country.flag} {country.name} ({country.nativeName})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1.5">
+            <span className="block text-xs font-medium text-[#A1A8B3]">Light theme accent</span>
+            <span className="flex min-h-[44px] items-center gap-3 rounded-xl bg-[#0B0D11] border border-white/[0.08] px-3">
+              <input
+                type="color"
+                value={appPreferences.lightAccentHex}
+                onChange={(event) => onUpdateAppPreferences({ lightAccentHex: event.target.value.toUpperCase() })}
+                aria-label="Light theme accent color"
+                className="h-7 w-9 cursor-pointer rounded border-0 bg-transparent p-0"
+              />
+              <span className="text-sm font-mono text-[#F4F5F7]">{appPreferences.lightAccentHex}</span>
+            </span>
+          </label>
+          <label className="space-y-1.5 sm:col-start-2">
+            <span className="block text-xs font-medium text-[#A1A8B3]">Dark theme accent</span>
+            <span className="flex min-h-[44px] items-center gap-3 rounded-xl bg-[#0B0D11] border border-white/[0.08] px-3">
+              <input
+                type="color"
+                value={appPreferences.darkAccentHex}
+                onChange={(event) => onUpdateAppPreferences({ darkAccentHex: event.target.value.toUpperCase() })}
+                aria-label="Dark theme accent color"
+                className="h-7 w-9 cursor-pointer rounded border-0 bg-transparent p-0"
+              />
+              <span className="text-sm font-mono text-[#F4F5F7]">{appPreferences.darkAccentHex}</span>
+            </span>
+          </label>
+        </div>
+      </section>
+
+      <section className="rounded-2xl bg-[#14171D] border border-white/[0.08] p-5 space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-[#F4F5F7]">Device preferences</h2>
+            <p className="text-xs text-[#A1A8B3] mt-0.5">
+              Reset appearance, region, language, app lock, and the saved destination. Your account and shared data stay intact.
+            </p>
+          </div>
+          {!showPreferencesResetConfirm && (
+            <button
+              type="button"
+              onClick={() => {
+                setPreferencesResetConfirmText('');
+                setShowPreferencesResetConfirm(true);
+              }}
+              className="min-h-[40px] px-3 rounded-xl border border-white/[0.1] bg-[#0B0D11] text-xs font-semibold text-[#F4F5F7] hover:bg-[#1B1F27] shrink-0"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+
+        {showPreferencesResetConfirm && (
+          <div className="rounded-xl border border-amber-400/25 bg-amber-500/[0.06] p-4 space-y-3">
+            <p className="text-xs text-[#A1A8B3]">
+              This only resets preferences stored on this device. Type CLEAR to confirm.
+            </p>
+            <input
+              type="text"
+              value={preferencesResetConfirmText}
+              onChange={(event) => setPreferencesResetConfirmText(event.target.value)}
+              placeholder="CLEAR"
+              aria-label="Type CLEAR to reset device preferences"
+              autoComplete="off"
+              className="w-full min-h-[40px] rounded-lg bg-[#0B0D11] border border-white/[0.12] px-3 text-sm text-[#F4F5F7] placeholder:text-[#555C69] focus:outline-none focus:border-amber-400"
+            />
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={preferencesResetConfirmText.trim() !== 'CLEAR'}
+                onClick={() => {
+                  onResetAppPreferences();
+                  setShowPreferencesResetConfirm(false);
+                  setPreferencesResetConfirmText('');
+                }}
+                className="min-h-[38px] px-3.5 rounded-xl bg-amber-400 text-[#0B0D11] text-xs font-bold disabled:opacity-50"
+              >
+                Reset preferences
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPreferencesResetConfirm(false);
+                  setPreferencesResetConfirmText('');
+                }}
+                className="min-h-[38px] px-3.5 rounded-xl bg-[#0B0D11] border border-white/[0.1] text-xs font-semibold text-[#A1A8B3]"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* Security, Sign-In Methods & Passkeys */}
       <div className="rounded-2xl bg-[#14171D] border border-white/[0.08] p-5 space-y-5">
         <div className="flex items-start justify-between gap-3">
@@ -387,6 +552,36 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </h3>
               <p className="text-xs text-[#A1A8B3] leading-relaxed">{t('passkeysDesc')}</p>
             </div>
+          </div>
+
+          <div className="rounded-xl bg-[#0B0D11] border border-white/[0.08] px-3.5 py-3 flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-[#F4F5F7]">Require passkey when reopening</p>
+              <p className="text-[11px] text-[#707887] mt-0.5">
+                {passkeys.length > 0
+                  ? 'Ask for this passkey when the app is reopened.'
+                  : 'Add a passkey to enable app lock.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-label="Require passkey when reopening the app"
+              aria-checked={appPreferences.appLockEnabled}
+              disabled={passkeys.length === 0}
+              onClick={() =>
+                onUpdateAppPreferences({ appLockEnabled: !appPreferences.appLockEnabled })
+              }
+              className={`relative h-7 w-12 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                appPreferences.appLockEnabled ? 'bg-amber-500' : 'bg-[#30343C]'
+              }`}
+            >
+              <span
+                className={`absolute top-1 h-5 w-5 rounded-full bg-white transition-transform ${
+                  appPreferences.appLockEnabled ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
           </div>
 
           {activePasskey ? (

@@ -38,6 +38,8 @@ import {
   fetchMarketOptions,
   fetchMarketShortlist,
   fetchMarketSummary,
+  recordMarketFilterUsage,
+  recordMarketImpression,
   removeMarketVote,
   saveFilterPreset,
   sendMarketListingToGroup,
@@ -45,7 +47,29 @@ import {
   voteMarketListing,
 } from '../lib/marketApi';
 import { trackEvent } from '../lib/analytics';
+import {
+  DECK_SWIPE_MIN_FLING_DISTANCE,
+  DECK_SWIPE_THRESHOLD_X,
+  DECK_SWIPE_THRESHOLD_Y,
+  getAdjacentPhotoIndex,
+  getDeckPhotoTapAction,
+  resolveDeckSwipeDecision,
+} from '../lib/deckUtils';
+import { triggerPhotoHaptic } from '../lib/haptics';
+import {
+  appendMarketSwipeHistoryEntry,
+  popMarketSwipeHistoryEntry,
+  removeMarketFeedItem,
+  removeMarketSwipeHistoryEntry,
+  restoreMarketFeedItem,
+  restoreMarketSwipeHistoryEntry,
+  type MarketSwipeHistoryEntry,
+} from '../lib/marketSwipeUtils';
 import { CarImage } from './CarImage';
+import { DeckPhoto } from './DeckPhoto';
+import { useDeckImagePreload } from './useDeckImagePreload';
+import { useI18n } from '../i18n';
+import { PriceChangeGraph } from './PriceChangeGraph';
 import { AllCarsPaywall } from './AllCarsPaywall';
 import { AllCarsFilterDrawer } from './AllCarsFilterDrawer';
 
@@ -66,10 +90,26 @@ function formatMileage(km: number): string {
   return `${Math.round(km).toLocaleString('en-US')} km`;
 }
 
+function recommendationReasonLabel(reason: string): string {
+  switch (reason) {
+    case 'preference_match':
+      return 'Matches your preferences';
+    case 'popular':
+      return 'Popular with drivers';
+    case 'recent':
+      return 'Recently listed';
+    case 'price_reduced':
+      return 'Price reduced';
+    case 'discovery':
+      return 'For variety';
+    default:
+      return '';
+  }
+}
+
 function countActiveFilters(filters: MarketFilterCriteria): number {
   let total = 0;
   for (const [key, value] of Object.entries(filters)) {
-    if (key === 'sort' && value === 'newest') continue;
     if (value === undefined || value === null || value === '' || value === false) continue;
     if (Array.isArray(value) && value.length === 0) continue;
     total += 1;
@@ -89,16 +129,21 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
   const hasUltimate = !paywallEnabled || effectiveTier === 'ultimate';
 
   const [tab, setTab] = useState<'swipe' | 'liked'>('swipe');
+  const [pageVisible, setPageVisible] = useState(true);
   const [summary, setSummary] = useState<MarketSummaryStats | null>(null);
   const [loadingSummary, setLoadingSummary] = useState(true);
 
   // Feed state
   const [feedItems, setFeedItems] = useState<MarketListing[]>([]);
   const [totalRemaining, setTotalRemaining] = useState(0);
-  const [nextCursor, setNextCursor] = useState<number | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [feedSessionId, setFeedSessionId] = useState<string | null>(null);
   const [loadingFeed, setLoadingFeed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [lastSwiped, setLastSwiped] = useState<{ item: MarketListing; decision: VoteDecision } | null>(null);
+  const [marketSwipeHistory, setMarketSwipeHistory] = useState<
+    MarketSwipeHistoryEntry<MarketListing>[]
+  >([]);
+  const [undoingMarketVote, setUndoingMarketVote] = useState(false);
   const [photoIndex, setPhotoIndex] = useState(0);
 
   // Liked / Shortlist state
@@ -107,6 +152,17 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
 
   // Detail & send-to-group modals
   const [detailCar, setDetailCar] = useState<MarketListing | null>(null);
+  const [detailStats, setDetailStats] = useState<{
+    ssComCreatedAt: string | null;
+    uniqueViews: number;
+    totalViews: number;
+    likeCount: number;
+    wantCount: number;
+  } | null>(null);
+  const [detailPriceHistory, setDetailPriceHistory] = useState<{
+    priceEur: number;
+    recordedAt: string;
+  }[]>([]);
   const [sendCar, setSendCar] = useState<MarketListing | null>(null);
   const [sendingGroupId, setSendingGroupId] = useState<string | null>(null);
 
@@ -120,7 +176,18 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
   const [upgradingUltimate, setUpgradingUltimate] = useState(false);
 
   const countTimerRef = useRef<number | null>(null);
+  const feedGenerationRef = useRef(0);
+  const marketSwipeHistoryIdRef = useRef(0);
+  const marketUndoInFlightRef = useRef(false);
+  const lastSwiped = marketSwipeHistory[marketSwipeHistory.length - 1] ?? null;
   const activeFilterCount = useMemo(() => countActiveFilters(filters), [filters]);
+
+  useEffect(() => {
+    const updateVisibility = () => setPageVisible(document.visibilityState === 'visible');
+    updateVisibility();
+    document.addEventListener('visibilitychange', updateVisibility);
+    return () => document.removeEventListener('visibilitychange', updateVisibility);
+  }, []);
 
   // Load summary stats (public aggregate count only)
   useEffect(() => {
@@ -139,9 +206,72 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
     };
   }, []);
 
+  // Enrich the opened detail with price history + stats, and count a description view.
+  useEffect(() => {
+    let cancelled = false;
+    async function loadDetailData() {
+      if (!detailCar) {
+        setDetailStats(null);
+        setDetailPriceHistory([]);
+        return;
+      }
+      setDetailStats(null);
+      setDetailPriceHistory([]);
+      try {
+        const base = `/api/market/listings/${encodeURIComponent(detailCar.id)}`;
+        const [statsRes, histRes] = await Promise.all([
+          fetch(`${base}/stats`),
+          fetch(`${base}/price-history`),
+        ]);
+        if (cancelled) return;
+        const statsJson = await statsRes.json();
+        const histJson = await histRes.json();
+        if (statsJson.ok) setDetailStats(statsJson);
+        if (histJson.ok) setDetailPriceHistory(histJson.points ?? []);
+      } catch {
+        // Non-fatal.
+      }
+      try {
+        await fetch('/api/market/listings/view', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            viewType: 'description',
+            listingId: detailCar.id,
+            listingType: 'market',
+          }),
+        });
+      } catch {
+        // Non-fatal.
+      }
+    }
+    loadDetailData();
+    return () => {
+      cancelled = true;
+    };
+  }, [detailCar]);
+
+  async function recordDetailNextImage() {
+    if (!detailCar) return;
+    try {
+      await fetch('/api/market/listings/view', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          viewType: 'next_image',
+          listingId: detailCar.id,
+          listingType: 'market',
+        }),
+      });
+    } catch {
+      // Non-fatal.
+    }
+  }
+
   const loadFeed = useCallback(
-    async (cursor = 0, append = false) => {
+    async (cursor?: string, append = false) => {
       if (!hasPlus) return;
+      const generation = append ? feedGenerationRef.current : ++feedGenerationRef.current;
       if (append) setLoadingMore(true);
       else setLoadingFeed(true);
 
@@ -151,15 +281,21 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
           limit: 30,
           filters: hasUltimate ? filters : {},
         });
+        if (generation !== feedGenerationRef.current) return;
         setFeedItems((prev) => (append ? [...prev, ...res.items] : res.items));
         setTotalRemaining(res.totalRemaining);
         setNextCursor(res.nextCursor);
+        setFeedSessionId(res.sessionId);
         if (!append) setPhotoIndex(0);
       } catch (err) {
-        onNotify(err instanceof Error ? err.message : 'Unable to load cars right now.');
+        if (generation === feedGenerationRef.current) {
+          onNotify(err instanceof Error ? err.message : 'Unable to load cars right now.');
+        }
       } finally {
-        setLoadingFeed(false);
-        setLoadingMore(false);
+        if (generation === feedGenerationRef.current) {
+          setLoadingFeed(false);
+          setLoadingMore(false);
+        }
       }
     },
     [filters, hasPlus, hasUltimate, onNotify]
@@ -180,8 +316,12 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
 
   useEffect(() => {
     if (!hasPlus) return;
-    void loadFeed(0, false);
+    void loadFeed(undefined, false);
   }, [hasPlus, loadFeed]);
+
+  useEffect(() => {
+    setMarketSwipeHistory([]);
+  }, [filters]);
 
   useEffect(() => {
     if (!hasPlus) return;
@@ -216,6 +356,34 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
   }, [filters, filterDrawerOpen, hasUltimate]);
 
   const currentCard = feedItems[0] ?? null;
+  const visibleCards = useMemo(() => feedItems.slice(0, 3), [feedItems]);
+  const preloadCards = useMemo(
+    () => feedItems.slice(0, 6).map(({ id, images }) => ({ id, images })),
+    [feedItems]
+  );
+  const recentPreloadCards = useMemo(
+    () => marketSwipeHistory
+      .slice(-2)
+      .reverse()
+      .map(({ item }) => ({ id: item.id, images: item.images })),
+    [marketSwipeHistory]
+  );
+
+  useDeckImagePreload({
+    cards: preloadCards,
+    recentCards: recentPreloadCards,
+    activePhotoIdx: photoIndex,
+    enabled: pageVisible && tab === 'swipe' && hasPlus,
+  });
+
+  useEffect(() => {
+    if (!pageVisible || tab !== 'swipe' || !currentCard || !feedSessionId) return;
+    void recordMarketImpression(
+      feedSessionId,
+      currentCard.id,
+      currentCard.recommendationPosition ?? 0,
+    ).catch((error) => console.error('Could not record market card impression.', error));
+  }, [currentCard?.id, currentCard?.recommendationPosition, feedSessionId, pageVisible, tab]);
 
   // Prefetch next batch when deck runs low
   useEffect(() => {
@@ -226,9 +394,15 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
 
   const handleVote = useCallback(
     async (item: MarketListing, decision: VoteDecision) => {
-      setFeedItems((prev) => prev.filter((c) => c.id !== item.id));
+      if (marketUndoInFlightRef.current) return;
+      const historyEntry: MarketSwipeHistoryEntry<MarketListing> = {
+        id: ++marketSwipeHistoryIdRef.current,
+        item,
+        decision,
+      };
+      setFeedItems((prev) => removeMarketFeedItem(prev, item.id));
       setTotalRemaining((prev) => Math.max(0, prev - 1));
-      setLastSwiped({ item, decision });
+      setMarketSwipeHistory((prev) => appendMarketSwipeHistoryEntry(prev, historyEntry));
       setPhotoIndex(0);
       trackEvent('car_vote', { decision, context: 'all_cars' });
 
@@ -256,8 +430,9 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
       try {
         await voteMarketListing(item.id, decision);
       } catch (err) {
+        setMarketSwipeHistory((prev) => removeMarketSwipeHistoryEntry(prev, historyEntry.id));
         onNotify(err instanceof Error ? err.message : 'Could not save your pick.');
-        void loadFeed(0, false);
+        void loadFeed(undefined, false);
         void loadShortlist();
       }
     },
@@ -265,19 +440,35 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
   );
 
   const handleUndo = useCallback(async () => {
-    if (!lastSwiped) return;
-    const { item } = lastSwiped;
-    setLastSwiped(null);
-    setFeedItems((prev) => [item, ...prev]);
-    setTotalRemaining((prev) => prev + 1);
-    setShortlist((prev) => prev.filter((c) => c.id !== item.id));
+    if (!lastSwiped || marketUndoInFlightRef.current) return;
+    const popped = popMarketSwipeHistoryEntry(marketSwipeHistory);
+    if (!popped.entry) return;
+    const entry = popped.entry;
+    marketUndoInFlightRef.current = true;
+    setUndoingMarketVote(true);
+    const { item } = entry;
+    setMarketSwipeHistory(popped.history);
     setPhotoIndex(0);
     try {
       await removeMarketVote(item.id);
-    } catch {
-      void loadFeed(0, false);
+      setFeedItems((prev) => restoreMarketFeedItem(prev, item));
+      setTotalRemaining((prev) => prev + 1);
+      void loadShortlist();
+    } catch (err) {
+      setMarketSwipeHistory((prev) => restoreMarketSwipeHistoryEntry(prev, entry));
+      onNotify(err instanceof Error ? err.message : 'Could not undo your last swipe.');
+      void loadFeed(undefined, false);
+      void loadShortlist();
+    } finally {
+      marketUndoInFlightRef.current = false;
+      setUndoingMarketVote(false);
     }
-  }, [lastSwiped, loadFeed]);
+  }, [lastSwiped, loadFeed, loadShortlist, marketSwipeHistory, onNotify]);
+
+  const handleReplayFeed = useCallback(() => {
+    setMarketSwipeHistory([]);
+    void loadFeed(undefined, false);
+  }, [loadFeed]);
 
   const handleRemoveShortlist = async (item: MarketListing) => {
     setShortlist((prev) => prev.filter((c) => c.id !== item.id));
@@ -473,17 +664,61 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
               >
                 Open Liked ({shortlist.length})
               </button>
+              <button
+                type="button"
+                onClick={handleReplayFeed}
+                disabled={loadingFeed || undoingMarketVote}
+                className="min-h-[42px] px-4 rounded-xl bg-[#141922] border border-white/[0.1] text-[#F4F5F7] text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Replay
+              </button>
             </div>
           </div>
         ) : (
           <div className="max-w-md mx-auto space-y-4">
-            <MarketSwipeCard
-              item={currentCard}
-              photoIndex={photoIndex}
-              onChangePhoto={setPhotoIndex}
-              onVote={(decision) => void handleVote(currentCard, decision)}
-              onOpenDetail={() => setDetailCar(currentCard)}
-            />
+            {currentCard.recommendationReasons?.length ? (
+              <div className="flex flex-wrap gap-2">
+                {currentCard.recommendationReasons.map((reason) => {
+                  const label = recommendationReasonLabel(reason);
+                  return label ? (
+                    <span
+                      key={reason}
+                      className="rounded-full border border-sky-300/20 bg-sky-300/10 px-2.5 py-1 text-[11px] font-medium text-sky-100"
+                    >
+                      {label}
+                    </span>
+                  ) : null;
+                })}
+              </div>
+            ) : null}
+            <div className="relative h-[500px] sm:h-[540px]">
+              {visibleCards.slice(1).reverse().map((item) => {
+                const stackIndex = visibleCards.findIndex((card) => card.id === item.id);
+                return (
+                  <MarketSwipeCard
+                    key={item.id}
+                    item={item}
+                    stackIndex={stackIndex}
+                    interactive={false}
+                    photoIndex={0}
+                    onChangePhoto={() => {}}
+                    onVote={() => {}}
+                    onOpenDetail={() => {}}
+                  />
+                );
+              })}
+              <MarketSwipeCard
+                key={currentCard.id}
+                item={currentCard}
+                stackIndex={0}
+                interactive
+                photoIndex={photoIndex}
+                onChangePhoto={setPhotoIndex}
+                onVote={(decision) => void handleVote(currentCard, decision)}
+                onOpenDetail={() => setDetailCar(currentCard)}
+              />
+            </div>
 
             {/* Primary decision buttons */}
             <div className="flex items-center justify-center gap-4 pt-1">
@@ -520,7 +755,8 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleUndo()}
-                  className="min-h-[34px] px-3 rounded-lg text-xs text-[#9AA3B2] hover:text-[#F4F5F7] inline-flex items-center gap-1.5 transition-colors"
+                  disabled={undoingMarketVote}
+                  className="min-h-[34px] px-3 rounded-lg text-xs text-[#9AA3B2] hover:text-[#F4F5F7] inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Undo last swipe</span>
@@ -602,6 +838,11 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
           open={filterDrawerOpen}
           onClose={() => {
             setFilterDrawerOpen(false);
+            if (activeFilterCount > 0) {
+              void recordMarketFilterUsage(filters).catch((error) =>
+                console.error('Could not record market filter usage.', error),
+              );
+            }
             if (activeFilterCount > 0) {
               trackEvent('market_filter_applied', { filter_count: activeFilterCount });
             }
@@ -704,6 +945,13 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
                 </p>
               )}
 
+              {/* Price change graph between description and the original listing link */}
+              <PriceChangeGraph
+                points={detailPriceHistory}
+                emptySince={detailStats?.ssComCreatedAt ?? null}
+                currency="EUR"
+              />
+
               <div className="flex flex-wrap gap-2.5 pt-2">
                 {memberships.length > 0 && (
                   <button
@@ -730,6 +978,27 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
                   <span>View original listing</span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
+              </div>
+
+              {/* Subtle meta row under the original listing button */}
+              <div className="border-t border-white/[0.06] bg-[#12161E] pt-3 pb-2">
+                <div className="flex flex-wrap items-center gap-4 text-xs text-[#707887]">
+                  {detailStats?.ssComCreatedAt && (
+                    <span>
+                      ss.com listed: {new Date(detailStats.ssComCreatedAt).toLocaleDateString(
+                        undefined,
+                        { day: 'numeric', month: 'short', year: 'numeric' },
+                      )}
+                    </span>
+                  )}
+                  <span>
+                    {detailStats?.uniqueViews ?? 0} unique ·{' '}
+                    {detailStats?.totalViews ?? 0} total views
+                  </span>
+                  <span>
+                    {detailStats?.likeCount ?? 0} likes · {detailStats?.wantCount ?? 0} want
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -786,6 +1055,8 @@ export const AllCarsView: React.FC<AllCarsViewProps> = ({
 
 interface MarketSwipeCardProps {
   item: MarketListing;
+  stackIndex: number;
+  interactive: boolean;
   photoIndex: number;
   onChangePhoto: (idx: number) => void;
   onVote: (decision: VoteDecision) => void;
@@ -794,48 +1065,111 @@ interface MarketSwipeCardProps {
 
 const MarketSwipeCard: React.FC<MarketSwipeCardProps> = ({
   item,
+  stackIndex,
+  interactive,
   photoIndex,
   onChangePhoto,
   onVote,
   onOpenDetail,
 }) => {
+  const { t } = useI18n();
   const x = useMotionValue(0);
+  const y = useMotionValue(0);
   const rotate = useTransform(x, [-220, 220], [-9, 9]);
+  const likeOpacity = useTransform(x, [20, DECK_SWIPE_THRESHOLD_X + 20], [0, 1]);
+  const passOpacity = useTransform(x, [-DECK_SWIPE_THRESHOLD_X - 20, -20], [1, 0]);
+  const wantOpacity = useTransform(() => {
+    if (Math.abs(x.get()) >= DECK_SWIPE_THRESHOLD_X * 0.95) return 0;
+    return Math.max(0, Math.min(1, (-y.get() - DECK_SWIPE_MIN_FLING_DISTANCE) / DECK_SWIPE_THRESHOLD_Y));
+  });
+  const draggingRef = useRef(false);
   const images = item.images.length > 0 ? item.images : [''];
   const clampedIdx = Math.min(photoIndex, images.length - 1);
+
+  const handlePreviousPhoto = () => {
+    const previousIndex = getAdjacentPhotoIndex(clampedIdx, 'previous', images.length);
+    if (previousIndex !== clampedIdx) triggerPhotoHaptic();
+    onChangePhoto(previousIndex);
+  };
+
+  const handleNextPhoto = () => {
+    const nextIndex = getAdjacentPhotoIndex(clampedIdx, 'next', images.length);
+    if (nextIndex !== clampedIdx) triggerPhotoHaptic();
+    onChangePhoto(nextIndex);
+  };
+
+  const handleCardTap = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!interactive || draggingRef.current) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const relativeX = bounds.width > 0 ? (event.clientX - bounds.left) / bounds.width : 0.5;
+    const action = getDeckPhotoTapAction(relativeX, images.length);
+    if (action === 'previous') handlePreviousPhoto();
+    else if (action === 'next') handleNextPhoto();
+    else onOpenDetail();
+  };
 
   return (
     <motion.div
       key={item.id}
-      style={{ x, rotate }}
-      drag="x"
-      dragConstraints={{ left: 0, right: 0 }}
-      dragElastic={0.85}
-      onDragEnd={(_, info) => {
-        if (info.offset.x > 110) onVote('like');
-        else if (info.offset.x < -110) onVote('pass');
+      initial={false}
+      onClick={handleCardTap}
+      animate={{
+        scale: stackIndex === 0 ? 1 : stackIndex === 1 ? 0.96 : 0.92,
+        y: stackIndex === 0 ? 0 : stackIndex === 1 ? 12 : 22,
+        opacity: stackIndex === 0 ? 1 : stackIndex === 1 ? 0.86 : 0.45,
       }}
-      className="touch-pan-y touch-card rounded-3xl overflow-hidden bg-[#12161E] border border-sky-400/20 shadow-2xl shadow-black/60 select-none"
+      transition={{ type: 'spring', stiffness: 380, damping: 32, mass: 0.8 }}
+      style={{
+        x: interactive ? x : 0,
+        y: interactive ? y : undefined,
+        rotate: interactive ? rotate : 0,
+        zIndex: 3 - stackIndex,
+        pointerEvents: interactive ? 'auto' : 'none',
+      }}
+      drag={interactive}
+      dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }}
+      dragElastic={0.85}
+      dragMomentum={false}
+      dragSnapToOrigin
+      onDragStart={() => {
+        draggingRef.current = true;
+      }}
+      onDragEnd={(_, info) => {
+        window.setTimeout(() => {
+          draggingRef.current = false;
+        }, 60);
+        if (!interactive) return;
+        const decision = resolveDeckSwipeDecision({
+          offsetX: info.offset.x,
+          offsetY: info.offset.y,
+          velocityX: info.velocity.x,
+          velocityY: info.velocity.y,
+        });
+        if (decision) onVote(decision);
+      }}
+      className="absolute inset-0 flex flex-col touch-none touch-card rounded-3xl overflow-hidden bg-[#12161E] border border-sky-400/20 shadow-2xl shadow-black/60 select-none"
     >
-      <div className="relative h-[340px] sm:h-[380px] bg-[#0B0D11]">
-        <CarImage
+      <div className="relative h-[340px] sm:h-[380px] shrink-0 bg-[#0B0D11]">
+        <DeckPhoto
           src={images[clampedIdx]}
           alt={item.title}
-          className="w-full h-full object-cover"
-          eager
+          className="absolute inset-0 h-full w-full"
+          eager={stackIndex <= 2}
+          fetchPriority={interactive ? 'high' : 'auto'}
         />
 
         {/* Photo carousel controls */}
-        {images.length > 1 && (
+        {interactive && images.length > 1 && (
           <>
             <button
               type="button"
               aria-label="Previous photo"
               onClick={(e) => {
                 e.stopPropagation();
-                onChangePhoto((clampedIdx - 1 + images.length) % images.length);
+                handlePreviousPhoto();
               }}
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center"
+              disabled={clampedIdx === 0}
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center disabled:cursor-not-allowed disabled:opacity-30"
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
@@ -844,9 +1178,10 @@ const MarketSwipeCard: React.FC<MarketSwipeCardProps> = ({
               aria-label="Next photo"
               onClick={(e) => {
                 e.stopPropagation();
-                onChangePhoto((clampedIdx + 1) % images.length);
+                handleNextPhoto();
               }}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center"
+              disabled={clampedIdx === images.length - 1}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center disabled:cursor-not-allowed disabled:opacity-30"
             >
               <ChevronRight className="w-5 h-5" />
             </button>
@@ -857,11 +1192,40 @@ const MarketSwipeCard: React.FC<MarketSwipeCardProps> = ({
         <div className="absolute top-3 left-3 text-[11px] font-semibold tracking-wide text-white/95 bg-black/55 backdrop-blur-xs px-2.5 py-1 rounded-lg">
           {item.sourceName}
         </div>
+        {interactive && (
+          <>
+            <motion.div
+              style={{ opacity: likeOpacity }}
+              className="pointer-events-none absolute left-5 top-16 z-10 -rotate-12 rounded-xl bg-emerald-500/95 px-3 py-1.5 text-sm font-bold tracking-wide text-white shadow-lg"
+            >
+              {t('stampLike')}
+            </motion.div>
+            <motion.div
+              style={{ opacity: passOpacity }}
+              className="pointer-events-none absolute right-5 top-16 z-10 rotate-12 rounded-xl bg-rose-500/95 px-3 py-1.5 text-sm font-bold tracking-wide text-white shadow-lg"
+            >
+              {t('stampPass')}
+            </motion.div>
+            <motion.div
+              style={{ opacity: wantOpacity }}
+              className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center"
+            >
+              <span className="rounded-xl bg-amber-400/95 px-4 py-1.5 text-base font-bold tracking-wide text-[#0B0D11] shadow-lg">
+                {t('voteWant')}
+              </span>
+            </motion.div>
+          </>
+        )}
       </div>
 
       <button
         type="button"
-        onClick={onOpenDetail}
+        onClick={(event) => {
+          event.stopPropagation();
+          onOpenDetail();
+        }}
+        disabled={!interactive}
+        tabIndex={interactive ? undefined : -1}
         className="w-full text-left px-5 pt-3 pb-5 space-y-2.5"
       >
         <div className="flex items-start justify-between gap-3">

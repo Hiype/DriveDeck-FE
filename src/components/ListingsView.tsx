@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import {
   ArrowUpDown,
   Check,
+  Plus,
   RotateCcw,
   Search,
   SlidersHorizontal,
@@ -27,6 +28,12 @@ import { useI18n } from '../i18n';
 interface ListingsViewProps {
   listings: CarListing[];
   votesByListing: Record<string, ListingVote>;
+  searchQuery: string;
+  voteFilter: VoteFilterOption;
+  sortBy: SortOption;
+  onSearchQueryChange: (value: string) => void;
+  onVoteFilterChange: (value: VoteFilterOption) => void;
+  onSortChange: (value: SortOption) => void;
   onSelectListing: (listing: CarListing) => void;
   onOpenAddListing: () => void;
 }
@@ -52,17 +59,21 @@ type QuickPreset = 'all' | 'want' | 'unvoted' | 'electric' | 'automatic';
 export const ListingsView: React.FC<ListingsViewProps> = ({
   listings,
   votesByListing,
+  searchQuery,
+  voteFilter,
+  sortBy,
+  onSearchQueryChange,
+  onVoteFilterChange,
+  onSortChange,
   onSelectListing,
-  onOpenAddListing: _onOpenAddListing,
+  onOpenAddListing,
 }) => {
   const { t, tEngine, tTransmission } = useI18n();
-  const [searchQuery, setSearchQuery] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const [transmission, setTransmission] = useState<TransmissionType | 'All'>('All');
   const [engineType, setEngineType] = useState<EngineType | 'All'>('All');
   const [colorFilter, setColorFilter] = useState<string>('All');
-  const [voteFilter, setVoteFilter] = useState<VoteFilterOption>('all');
 
   const [minYear, setMinYear] = useState<string>('');
   const [maxYear, setMaxYear] = useState<string>('');
@@ -70,7 +81,6 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
   const [maxPrice, setMaxPrice] = useState<string>('');
   const [maxMileage, setMaxMileage] = useState<string>('');
 
-  const [sortBy, setSortBy] = useState<SortOption>('votes');
 
   const availableColors = useMemo(() => {
     const set = new Set<string>();
@@ -103,11 +113,11 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
   ]);
 
   const resetFilters = () => {
-    setSearchQuery('');
+    onSearchQueryChange('');
     setTransmission('All');
     setEngineType('All');
     setColorFilter('All');
-    setVoteFilter('all');
+    onVoteFilterChange('all');
     setMinYear('');
     setMaxYear('');
     setMinPrice('');
@@ -146,23 +156,23 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
     if (preset === 'all') {
       setTransmission('All');
       setEngineType('All');
-      setVoteFilter('all');
+      onVoteFilterChange('all');
     } else if (preset === 'want') {
       setTransmission('All');
       setEngineType('All');
-      setVoteFilter('want');
+      onVoteFilterChange('want');
     } else if (preset === 'unvoted') {
       setTransmission('All');
       setEngineType('All');
-      setVoteFilter('unvoted');
+      onVoteFilterChange('unvoted');
     } else if (preset === 'electric') {
       setTransmission('All');
       setEngineType('Electric');
-      setVoteFilter('all');
+      onVoteFilterChange('all');
     } else if (preset === 'automatic') {
       setTransmission('Automatic');
       setEngineType('All');
-      setVoteFilter('all');
+      onVoteFilterChange('all');
     }
   };
 
@@ -204,7 +214,7 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="font-[var(--font-display)] text-2xl sm:text-3xl font-bold text-[#F4F5F7]">
             {t('groupListingsTitle')}
@@ -213,11 +223,21 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
             {t('groupListingsSubtitle')}
           </p>
         </div>
-        <p className="text-xs font-mono tabular-nums text-[#707887]">
-          {listings.length === 1
-            ? t('showingCountOfTotalOne', { shown: filteredAndSorted.length, total: listings.length })
-            : t('showingCountOfTotal', { shown: filteredAndSorted.length, total: listings.length })}
-        </p>
+        <div className="flex items-center justify-between sm:justify-end gap-3">
+          <p className="text-xs font-mono tabular-nums text-[#707887]">
+            {listings.length === 1
+              ? t('showingCountOfTotalOne', { shown: filteredAndSorted.length, total: listings.length })
+              : t('showingCountOfTotal', { shown: filteredAndSorted.length, total: listings.length })}
+          </p>
+          <button
+            type="button"
+            onClick={onOpenAddListing}
+            className="min-h-[42px] px-3.5 rounded-xl bg-[#F4F5F7] hover:bg-white text-[#0B0D11] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t('addCar')}</span>
+          </button>
+        </div>
       </div>
 
       {/* Quick Filter Segmented Tabs */}
@@ -258,14 +278,14 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
               type="text"
               aria-label={t('searchPlaceholder')}
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => onSearchQueryChange(e.target.value)}
               placeholder={t('searchPlaceholder')}
               className="w-full min-h-[44px] pl-10 pr-9 rounded-xl bg-[#14171D] border border-white/[0.08] text-sm text-[#F4F5F7] placeholder:text-[#707887] focus:outline-none focus:border-amber-400/60"
             />
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
+                onClick={() => onSearchQueryChange('')}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#A1A8B3] hover:text-[#F4F5F7]"
                 aria-label={t('clearSearch')}
               >
@@ -297,7 +317,7 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
               <ArrowUpDown className="w-4 h-4 text-amber-400 absolute left-3 pointer-events-none" />
               <select
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as SortOption)}
+                onChange={(e) => onSortChange(e.target.value as SortOption)}
                 aria-label={t('sortListings')}
                 className="min-h-[44px] pl-9 pr-4 rounded-xl bg-[#14171D] border border-white/[0.08] text-sm text-[#F4F5F7] focus:outline-none focus:border-amber-400/60"
               >
@@ -307,6 +327,7 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
                 <option value="year-desc">{t('sortYearDesc')}</option>
                 <option value="year-asc">{t('sortYearAsc')}</option>
                 <option value="mileage-asc">{t('sortMileageAsc')}</option>
+                <option value="newest">Newest</option>
               </select>
             </div>
           </div>
@@ -382,7 +403,7 @@ export const ListingsView: React.FC<ListingsViewProps> = ({
               <select
                 id="filter-vote"
                 value={voteFilter}
-                onChange={(e) => setVoteFilter(e.target.value as VoteFilterOption)}
+                onChange={(e) => onVoteFilterChange(e.target.value as VoteFilterOption)}
                 className="w-full min-h-[44px] px-3 rounded-xl bg-[#0B0D11] border border-white/[0.08] text-sm text-[#F4F5F7]"
               >
                 <option value="all">{t('allVotes')}</option>

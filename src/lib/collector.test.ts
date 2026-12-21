@@ -133,6 +133,29 @@ describe('SS.COM programmatic HTML parser', () => {
     assert.deepEqual(parsed.images, ['https://i.ss.com/gallery/1.800.jpg']);
   });
 
+  it('prefers the explicit model field over an SS.COM URL slug', () => {
+    const detailHtml = `
+      <table class="options_list">
+        <tr><td class="ads_opt_name">Marka:</td><td class="ads_opt">Volkswagen</td></tr>
+        <tr><td class="ads_opt_name">Modelis:</td><td class="ads_opt">Scirocco</td></tr>
+        <tr><td class="ads_opt_name">Izlaiduma gads:</td><td class="ads_opt">1981</td></tr>
+        <tr><td class="ads_opt_name">Motors:</td><td class="ads_opt">1.6 benzīns</td></tr>
+      </table>
+      <span id="tdo_8">3 200 €</span>
+    `;
+
+    const parsed = parseSsComDetailHtml(
+      detailHtml,
+      'https://www.ss.com/msg/lv/transport/cars/retro-cars/cckple.html'
+    );
+
+    assert.ok(parsed);
+    assert.equal(parsed.make, 'Volkswagen');
+    assert.equal(parsed.model, 'Scirocco');
+    assert.match(parsed.title, /1981 Volkswagen Scirocco/);
+    assert.doesNotMatch(parsed.title, /Cckple\.Html/i);
+  });
+
   it('discovers pagination links for full-catalog crawls', () => {
     const first = `<a class="navi" href="/lv/transport/cars/page861.html">prev</a>
       <a class="navi" rel="next" href="/lv/transport/cars/page2.html">next</a>`;

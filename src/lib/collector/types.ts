@@ -6,7 +6,7 @@ import type {
   MarketSourceCategory,
   SellerType,
   TransmissionType,
-} from '@/src/types';
+} from '../../types';
 
 export interface CollectorSourceDefinition {
   slug: string;
@@ -51,6 +51,7 @@ export interface ParsedMarketListing {
   images: string[];
   categorizedFeatures: CategorizedFeatureGroup[];
   description: string;
+  ssComCreatedAt?: string | null;
 }
 
 export interface CollectorProgressStats {

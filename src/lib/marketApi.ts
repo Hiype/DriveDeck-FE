@@ -75,7 +75,6 @@ export function filtersToQueryString(filters: MarketFilterCriteria): string {
   if (filters.hasVin) params.set('hasVin', 'true');
   if (filters.featuresQuery?.trim()) params.set('featuresQuery', filters.featuresQuery.trim());
   if (filters.postedWithinDays !== undefined) params.set('postedWithinDays', String(filters.postedWithinDays));
-  if (filters.sort && filters.sort !== 'newest') params.set('sort', filters.sort);
   return params.toString();
 }
 
@@ -84,15 +83,39 @@ export function fetchMarketSummary(): Promise<MarketSummaryStats> {
 }
 
 export function fetchMarketFeed(params: {
-  cursor?: number;
+  cursor?: string;
   limit?: number;
   filters?: MarketFilterCriteria;
-}): Promise<{ items: MarketListing[]; totalRemaining: number; nextCursor: number | null }> {
+}): Promise<{
+  items: MarketListing[];
+  totalRemaining: number;
+  nextCursor: string | null;
+  sessionId: string;
+  algorithmVersion: string;
+}> {
   const qs = filtersToQueryString(params.filters || {});
   const extra = new URLSearchParams(qs);
-  if (params.cursor && params.cursor > 0) extra.set('cursor', String(params.cursor));
+  if (params.cursor) extra.set('cursor', params.cursor);
   if (params.limit) extra.set('limit', String(params.limit));
   return reqJson(`/api/market/feed?${extra.toString()}`, { method: 'GET' });
+}
+
+export function recordMarketFilterUsage(filters: MarketFilterCriteria): Promise<{ recorded: boolean }> {
+  return reqJson('/api/market/filter-usage', {
+    method: 'POST',
+    body: JSON.stringify({ filters }),
+  });
+}
+
+export function recordMarketImpression(
+  sessionId: string,
+  listingId: string,
+  position: number,
+): Promise<{ recorded: boolean }> {
+  return reqJson('/api/market/impressions', {
+    method: 'POST',
+    body: JSON.stringify({ sessionId, listingId, position }),
+  });
 }
 
 export function fetchMarketCount(

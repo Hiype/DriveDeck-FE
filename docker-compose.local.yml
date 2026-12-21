@@ -30,6 +30,7 @@ services:
       - .env.local
     environment:
       NODE_ENV: development
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env.local}
       DATABASE_URL: postgresql://${POSTGRES_USER:-drivedeck}:${POSTGRES_PASSWORD:-drivedeck_local}@postgres:5432/${POSTGRES_DB:-drivedeck}
       WATCHPACK_POLLING: "true"
       CHOKIDAR_USEPOLLING: "true"
