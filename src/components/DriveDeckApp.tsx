@@ -616,12 +616,12 @@ export function DriveDeckApp() {
     }
   };
 
-  const handleEmailSignUp = async (displayName: string, email: string, password: string) => {
+  const handleEmailSignUp = async (username: string, email: string, password: string) => {
     setSigningIn(true);
     setAuthError(null);
     try {
       const res = await authClient.signUp.email({
-        name: displayName.trim().slice(0, 120),
+        name: username.trim().slice(0, 120),
         email,
         password,
         callbackURL: '/',

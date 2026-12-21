@@ -4,7 +4,7 @@ DriveDeck runs as a pure self-hosted **Next.js App Router** application backed b
 
 No Caddy or Nginx container is bundled—DriveDeck exposes a local/internal port designed to sit behind your existing shared Nginx reverse proxy.
 
-Set `BETTER_AUTH_SECRET` once and keep it unchanged across container rebuilds and redeploys. Rotating it invalidates existing browser sessions; the Compose app services now fail to start if it is missing or blank.
+Set `BETTER_AUTH_SECRET` once and keep it unchanged across container rebuilds and redeploys. Rotating it invalidates existing browser sessions. The app validates it at startup; the local and production Compose files also reject it early if it is missing or blank.
 
 ---
 
@@ -33,6 +33,7 @@ docker compose --env-file .env.dev -f docker-compose.dev.yml up -d --build
 
 - PostgreSQL stays on the internal Docker network (not exposed publicly).
 - Healthcheck: `GET /api/health`
+- The app validates `BETTER_AUTH_SECRET` at startup; dev Compose does not pre-validate it.
 
 ---
 

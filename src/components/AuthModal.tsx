@@ -32,7 +32,7 @@ interface AuthModalProps {
   onPasskeySignIn: () => Promise<boolean>;
   onPasskeyAutofillSuccess: () => Promise<void>;
   onEmailSignIn: (email: string, password: string) => Promise<void>;
-  onEmailSignUp: (displayName: string, email: string, password: string) => Promise<void>;
+  onEmailSignUp: (username: string, email: string, password: string) => Promise<void>;
   onSendPasswordReset: (email: string) => Promise<void>;
 }
 
@@ -57,7 +57,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [mode, setMode] = useState<AuthModalMode>(initialMode);
   const [signInStep, setSignInStep] = useState<'email' | 'password'>('email');
   const [checkingPasskey, setCheckingPasskey] = useState(false);
-  const [displayName, setDisplayName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -163,12 +163,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     e.preventDefault();
     setLocalError(null);
     onClearError();
-    const errKey = validateSignUpFields({ displayName, email, password, confirmPassword });
+    const errKey = validateSignUpFields({ username, email, password, confirmPassword });
     if (errKey) {
       setLocalError(t(errKey));
       return;
     }
-    await onEmailSignUp(displayName.trim(), email.trim(), password);
+    await onEmailSignUp(username.trim(), email.trim(), password);
   };
 
   const handleResetSubmit = async (e: React.FormEvent) => {
@@ -391,16 +391,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           {mode === 'signup' && (
             <form onSubmit={handleSignUpSubmit} className="space-y-3.5">
               <div className="space-y-1.5">
-                <label htmlFor="auth-signup-name" className="text-xs font-medium text-[#A1A8B3]">
-                  {t('fullNameLabel')}
+                <label htmlFor="auth-signup-username" className="text-xs font-medium text-[#A1A8B3]">
+                  {t('usernameLabel')}
                 </label>
                 <input
-                  id="auth-signup-name"
+                  id="auth-signup-username"
+                  name="username"
                   type="text"
-                  autoComplete="name"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder={t('fullNamePlaceholder')}
+                  autoComplete="username"
+                  maxLength={120}
+                  required
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder={t('usernamePlaceholder')}
                   className="w-full min-h-[44px] rounded-xl bg-[#0B0D11] border border-white/[0.08] px-3.5 text-sm text-[#F4F5F7] placeholder:text-[#707887] focus:outline-none focus:border-amber-400/60"
                 />
               </div>

@@ -349,7 +349,7 @@ export const en = {
   offlineIndicator: 'Offline Mode — Viewing cached data',
 
   // Auth, Email Verification & Passkeys
-  errAuthNameRequired: 'Please enter your full name.',
+  errAuthUsernameRequired: 'Please enter a username.',
   errAuthInvalidEmail: 'Please enter a valid email address.',
   errAuthWeakPassword: 'Password must be at least 6 characters long.',
   errAuthPasswordMismatch: 'Passwords do not match.',
@@ -382,8 +382,8 @@ export const en = {
   emailLabel: 'Email address',
   passwordLabel: 'Password',
   confirmPasswordLabel: 'Confirm password',
-  fullNameLabel: 'Full name',
-  fullNamePlaceholder: 'e.g. Alex Morgan',
+  usernameLabel: 'Username',
+  usernamePlaceholder: 'e.g. driver42',
   forgotPasswordLink: 'Forgot password?',
   showPassword: 'Show password',
   hidePassword: 'Hide password',

@@ -19,12 +19,12 @@ export function validatePassword(password: string): 'too_short' | 'ok' {
 }
 
 export function validateSignUpFields(input: {
-  displayName: string;
+  username: string;
   email: string;
   password: string;
   confirmPassword: string;
 }): TranslationKey | null {
-  if (!input.displayName.trim()) return 'errAuthNameRequired';
+  if (!input.username.trim()) return 'errAuthUsernameRequired';
   if (!isValidEmail(input.email)) return 'errAuthInvalidEmail';
   if (validatePassword(input.password) !== 'ok') return 'errAuthWeakPassword';
   if (input.password !== input.confirmPassword) return 'errAuthPasswordMismatch';

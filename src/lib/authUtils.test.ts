@@ -26,16 +26,16 @@ test('validatePassword enforces minimum 6 characters', () => {
 test('validateSignUpFields returns specific error keys', () => {
   assert.equal(
     validateSignUpFields({
-      displayName: '   ',
+      username: '   ',
       email: 'user@example.com',
       password: 'password1',
       confirmPassword: 'password1',
     }),
-    'errAuthNameRequired'
+    'errAuthUsernameRequired'
   );
   assert.equal(
     validateSignUpFields({
-      displayName: 'Alex',
+      username: 'driver42',
       email: 'bad',
       password: 'password1',
       confirmPassword: 'password1',
@@ -44,7 +44,7 @@ test('validateSignUpFields returns specific error keys', () => {
   );
   assert.equal(
     validateSignUpFields({
-      displayName: 'Alex',
+      username: 'driver42',
       email: 'alex@example.com',
       password: '123',
       confirmPassword: '123',
@@ -53,7 +53,7 @@ test('validateSignUpFields returns specific error keys', () => {
   );
   assert.equal(
     validateSignUpFields({
-      displayName: 'Alex',
+      username: 'driver42',
       email: 'alex@example.com',
       password: 'password1',
       confirmPassword: 'password2',
@@ -62,7 +62,7 @@ test('validateSignUpFields returns specific error keys', () => {
   );
   assert.equal(
     validateSignUpFields({
-      displayName: 'Alex',
+      username: 'driver42',
       email: 'alex@example.com',
       password: 'password1',
       confirmPassword: 'password1',

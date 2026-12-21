@@ -31,7 +31,6 @@ services:
     environment:
       NODE_ENV: production
       HOSTNAME: "0.0.0.0"
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env.dev}
       DATABASE_URL: postgresql://${POSTGRES_USER:-drivedeck}:${POSTGRES_PASSWORD:-drivedeck_dev}@postgres:5432/${POSTGRES_DB:-drivedeck}
       NEXT_TELEMETRY_DISABLED: "1"
     ports:
