@@ -2,7 +2,7 @@ import type { MarketFilterCriteria } from '@/src/types';
 import { hasActiveMetricFilters } from './marketQueries';
 import {
   buildMarketRecommendationProfile,
-  rankMarketCandidates,
+  rankMarketCandidatesForFeed,
   type FilterUsageSignal,
   type PreferenceVote,
   type RankedCandidate,
@@ -163,9 +163,11 @@ export function evaluateMarketFeedShortlist(
     replayCase.createdAt,
   );
   const allowExploration = !hasActiveMetricFilters(replayCase.filters);
-  const fullRanking = rankMarketCandidates(
+  const randomSeed = `evaluation:${replayCase.name}:0`;
+  const fullRanking = rankMarketCandidatesForFeed(
     candidates,
     profile,
+    randomSeed,
     replayCase.createdAt,
     allowExploration,
   );
@@ -173,9 +175,10 @@ export function evaluateMarketFeedShortlist(
     .sort(compareCandidateScanOrder)
     .slice(0, scanSize);
   const shortlist = selectDiversifiedMarketCandidatePool(scannedCandidates, poolSize);
-  const shortlistRanking = rankMarketCandidates(
+  const shortlistRanking = rankMarketCandidatesForFeed(
     shortlist,
     profile,
+    randomSeed,
     replayCase.createdAt,
     allowExploration,
   );

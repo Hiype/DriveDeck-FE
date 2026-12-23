@@ -39,6 +39,24 @@ test('filtersToQueryString leaves an empty filter set empty', () => {
   assert.equal(filtersToQueryString({ query: ' ', makes: [], hasVin: false }), '');
 });
 
+test('filtersToQueryString serializes make/model vehicle selections', () => {
+  const params = new URLSearchParams(
+    filtersToQueryString({
+      vehicleSelections: [
+        { make: ' Audi ', model: ' A5 ' },
+        { make: 'Audi', model: 'A7' },
+        { make: 'Toyota' },
+      ],
+    })
+  );
+
+  assert.deepEqual(JSON.parse(params.get('vehicleSelections') || '[]'), [
+    { make: 'Audi', model: 'A5' },
+    { make: 'Audi', model: 'A7' },
+    { make: 'Toyota' },
+  ]);
+});
+
 test('fetchMarketFeed forwards the opaque cursor, limit, filters, and server session', async () => {
   const originalFetch = globalThis.fetch;
   let requestUrl = '';

@@ -5,7 +5,10 @@ import {
   buildMarketRecommendationProfile,
   decodeMarketCursor,
   encodeMarketCursor,
+  isMarketRecommendationProfileTrained,
+  MARKET_RECOMMENDATION_TRAINED_SIGNAL_THRESHOLD,
   rankMarketCandidates,
+  rankMarketCandidatesForFeed,
   type PreferenceVote,
   type RecommendationCandidate,
 } from './marketRecommendations';
@@ -163,4 +166,126 @@ test('cursor encoding round-trips its stable rank position', () => {
   assert.equal(decoded.sessionId, cursor.sessionId);
   assert.equal(decoded.position, cursor.position);
   assert.equal(decodeMarketCursor('not-a-cursor'), null);
+});
+
+test('training threshold uses decayed signal strength and crosses at six', () => {
+  const weakProfile = buildMarketRecommendationProfile(
+    [vote('like', 'BMW'), vote('like', 'BMW')],
+    [],
+    now,
+  );
+  const trainedProfile = buildMarketRecommendationProfile(
+    [vote('want', 'BMW'), vote('want', 'BMW')],
+    [],
+    now,
+  );
+
+  assert.equal(MARKET_RECOMMENDATION_TRAINED_SIGNAL_THRESHOLD, 6);
+  assert.equal(weakProfile.signalCount, 3);
+  assert.equal(trainedProfile.signalCount, 6);
+  assert.equal(isMarketRecommendationProfileTrained(weakProfile), false);
+  assert.equal(isMarketRecommendationProfileTrained(trainedProfile), true);
+});
+
+test('untrained profiles use deterministic source-diverse discovery ordering', () => {
+  const weakProfile = buildMarketRecommendationProfile([vote('like', 'BMW')], [], now);
+  const candidates = Array.from({ length: 12 }, (_, index) =>
+    candidate(`car-${index}`, index % 3 === 0 ? 'BMW' : `Make ${index}`, {
+      sourceSlug: `source-${index % 3}`,
+    }),
+  );
+
+  const first = rankMarketCandidatesForFeed(candidates, weakProfile, 'session-a:0', now);
+  const repeat = rankMarketCandidatesForFeed(candidates, weakProfile, 'session-a:0', now);
+  const otherSession = rankMarketCandidatesForFeed(candidates, weakProfile, 'session-b:0', now);
+  const firstIds = first.map(({ candidate: item }) => item.id);
+  const otherIds = otherSession.map(({ candidate: item }) => item.id);
+
+  assert.deepEqual(firstIds, repeat.map(({ candidate: item }) => item.id));
+  assert.notDeepEqual(firstIds, otherIds);
+  assert.deepEqual(new Set(firstIds), new Set(candidates.map(({ id }) => id)));
+  assert.equal(first.length, candidates.length);
+  assert.equal(new Set(first.slice(0, 3).map(({ candidate: item }) => item.sourceSlug)).size, 3);
+  assert.ok(first.every(({ reasons }) => reasons.length === 0));
+});
+
+test('trained profiles resume preference-based recommendations', () => {
+  const trainedProfile = buildMarketRecommendationProfile(
+    [vote('want', 'BMW'), vote('want', 'BMW')],
+    [],
+    now,
+  );
+  const candidates = [
+    candidate('toyota', 'Toyota', { sourceSlug: 'source-a' }),
+    candidate('bmw', 'BMW', { sourceSlug: 'source-b' }),
+  ];
+
+  const ranked = rankMarketCandidatesForFeed(candidates, trainedProfile, 'session:0', now);
+
+  assert.equal(ranked[0]?.candidate.id, 'bmw');
+  assert.ok(ranked[0]?.reasons.includes('preference_match'));
+});
+
+test('seeded discovery order stays stable across pagination slices without duplicates', () => {
+  const weakProfile = buildMarketRecommendationProfile([], [], now);
+  const candidates = Array.from({ length: 24 }, (_, index) =>
+    candidate(`car-${index}`, `Make ${index}`, { sourceSlug: `source-${index % 4}` }),
+  );
+
+  const ranked = rankMarketCandidatesForFeed(candidates, weakProfile, 'session:0', now);
+  const pageOne = ranked.slice(0, 10).map(({ candidate: item }) => item.id);
+  const pageTwo = ranked.slice(10, 20).map(({ candidate: item }) => item.id);
+  const pageThree = ranked.slice(20).map(({ candidate: item }) => item.id);
+  const combined = [...pageOne, ...pageTwo, ...pageThree];
+
+  assert.equal(combined.length, candidates.length);
+  assert.equal(new Set(combined).size, candidates.length);
+  assert.deepEqual(combined, ranked.map(({ candidate: item }) => item.id));
+
+  const firstBatch = ranked.slice(0, 12);
+  const usedIds = new Set(firstBatch.map(({ candidate: item }) => item.id));
+  const remainingCandidates = candidates.filter(({ id }) => !usedIds.has(id));
+  const refillBatch = rankMarketCandidatesForFeed(
+    remainingCandidates,
+    weakProfile,
+    'session:12',
+    now,
+  );
+  const appended = [
+    ...firstBatch.map(({ candidate: item }) => item.id),
+    ...refillBatch.map(({ candidate: item }) => item.id),
+  ];
+  assert.equal(appended.length, candidates.length);
+  assert.equal(new Set(appended).size, candidates.length);
+});
+
+test('feed ranking preserves the prefiltered candidate set in both modes', () => {
+  const weakProfile = buildMarketRecommendationProfile([], [], now);
+  const trainedProfile = buildMarketRecommendationProfile(
+    [vote('want', 'BMW'), vote('want', 'BMW')],
+    [],
+    now,
+  );
+  const filteredCandidates = [
+    candidate('bmw', 'BMW', { sourceSlug: 'source-a' }),
+    candidate('audi', 'Audi', { sourceSlug: 'source-b' }),
+    candidate('toyota', 'Toyota', { sourceSlug: 'source-c' }),
+  ];
+  const expectedIds = filteredCandidates.map(({ id }) => id).sort();
+
+  const discoveryIds = rankMarketCandidatesForFeed(
+    filteredCandidates,
+    weakProfile,
+    'session:0',
+    now,
+  ).map(({ candidate: item }) => item.id).sort();
+  const personalizedIds = rankMarketCandidatesForFeed(
+    filteredCandidates,
+    trainedProfile,
+    'session:0',
+    now,
+  ).map(({ candidate: item }) => item.id).sort();
+
+  assert.deepEqual(discoveryIds, expectedIds);
+  assert.deepEqual(personalizedIds, expectedIds);
 });

@@ -53,6 +53,19 @@ export function filtersToQueryString(filters: MarketFilterCriteria): string {
   if (filters.sources?.length) params.set('sources', filters.sources.join(','));
   if (filters.makes?.length) params.set('makes', filters.makes.join(','));
   if (filters.model?.trim()) params.set('model', filters.model.trim());
+  const vehicleSelections = (filters.vehicleSelections || [])
+    .map((selection) => {
+      const make = selection.make?.trim();
+      const model = selection.model?.trim();
+      return {
+        ...(make ? { make } : {}),
+        ...(model ? { model } : {}),
+      };
+    })
+    .filter((selection) => selection.make || selection.model);
+  if (vehicleSelections.length) {
+    params.set('vehicleSelections', JSON.stringify(vehicleSelections));
+  }
   if (filters.priceMin !== undefined) params.set('priceMin', String(filters.priceMin));
   if (filters.priceMax !== undefined) params.set('priceMax', String(filters.priceMax));
   if (filters.yearMin !== undefined) params.set('yearMin', String(filters.yearMin));

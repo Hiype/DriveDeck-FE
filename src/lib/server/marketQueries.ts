@@ -26,11 +26,21 @@ import type {
   VoteDecision,
 } from '@/src/types';
 
+const marketVehicleSelectionSchema = z
+  .object({
+    make: z.string().trim().max(60).optional(),
+    model: z.string().trim().max(80).optional(),
+  })
+  .refine((selection) => Boolean(selection.make || selection.model), {
+    message: 'Vehicle selection requires a make or model.',
+  });
+
 export const marketFilterSchema = z.object({
   query: z.string().max(120).optional(),
   sources: z.array(z.string().max(40)).max(20).optional(),
   makes: z.array(z.string().max(60)).max(30).optional(),
   model: z.string().max(80).optional(),
+  vehicleSelections: z.array(marketVehicleSelectionSchema).max(30).optional(),
   priceMin: z.number().min(0).max(5_000_000).optional(),
   priceMax: z.number().min(0).max(5_000_000).optional(),
   yearMin: z.number().int().min(1950).max(2035).optional(),
@@ -64,6 +74,7 @@ export function hasActiveMetricFilters(filters: MarketFilterCriteria): boolean {
       (filters.sources && filters.sources.length > 0) ||
       (filters.makes && filters.makes.length > 0) ||
       (filters.model && filters.model.trim()) ||
+      (filters.vehicleSelections && filters.vehicleSelections.length > 0) ||
       filters.priceMin !== undefined ||
       filters.priceMax !== undefined ||
       filters.yearMin !== undefined ||
@@ -113,6 +124,33 @@ export function buildMarketFilterConditions(filters: MarketFilterCriteria): SQL[
 
   if (filters.model?.trim()) {
     conditions.push(ilike(schema.marketListings.model, `%${filters.model.trim()}%`));
+  }
+
+  if (filters.vehicleSelections && filters.vehicleSelections.length > 0) {
+    const selectionConditions: SQL[] = [];
+    for (const selection of filters.vehicleSelections) {
+      const make = selection.make?.trim();
+      const model = selection.model?.trim();
+      if (!make && !model) continue;
+      if (make && model) {
+        selectionConditions.push(
+          and(
+            eq(schema.marketListings.make, make),
+            ilike(schema.marketListings.model, `%${model}%`),
+          )!,
+        );
+      } else if (make) {
+        selectionConditions.push(eq(schema.marketListings.make, make));
+      } else if (model) {
+        selectionConditions.push(ilike(schema.marketListings.model, `%${model}%`));
+      }
+    }
+    if (selectionConditions.length > 0) {
+      const match = selectionConditions.length === 1
+        ? selectionConditions[0]
+        : or(...selectionConditions);
+      if (match) conditions.push(match);
+    }
   }
 
   if (filters.priceMin !== undefined) {
@@ -226,12 +264,23 @@ export function parseMarketFiltersFromSearchParams(params: URLSearchParams): Mar
     const n = Number(raw);
     return Number.isFinite(n) ? n : undefined;
   };
+  const vehicleSelectionsParam = (): unknown => {
+    const raw = params.get('vehicleSelections');
+    if (!raw) return undefined;
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : undefined;
+    } catch {
+      return undefined;
+    }
+  };
 
   const candidate = {
     query: params.get('q') || undefined,
     sources: splitList('sources'),
     makes: splitList('makes'),
     model: params.get('model') || undefined,
+    vehicleSelections: vehicleSelectionsParam(),
     priceMin: numParam('priceMin'),
     priceMax: numParam('priceMax'),
     yearMin: numParam('yearMin'),

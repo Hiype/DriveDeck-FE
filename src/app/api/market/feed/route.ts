@@ -35,7 +35,7 @@ import {
   encodeMarketCursor,
   MARKET_RECOMMENDATION_VERSION,
   MARKET_SIGNAL_LOOKBACK_DAYS,
-  rankMarketCandidates,
+  rankMarketCandidatesForFeed,
 } from '@/src/lib/server/marketRecommendations';
 
 export const runtime = 'nodejs';
@@ -136,9 +136,10 @@ async function appendRankedCandidateBatch(
       Math.floor(startRankPosition / MARKET_FEED_CANDIDATE_POOL_SIZE),
     );
   });
-  const ranked = measureSync('ranking', () => rankMarketCandidates(
+  const ranked = measureSync('ranking', () => rankMarketCandidatesForFeed(
     candidates,
     session.profileSnapshot,
+    `${session.id}:${startRankPosition}`,
     session.createdAt,
     !hasActiveMetricFilters(session.filters),
   ));

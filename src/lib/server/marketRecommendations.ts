@@ -4,11 +4,18 @@ import type {
   VoteDecision,
 } from '@/src/types';
 
-export const MARKET_RECOMMENDATION_VERSION = 'v2';
+export const MARKET_RECOMMENDATION_VERSION = 'v3';
 export const MARKET_PROFILE_HALF_LIFE_DAYS = 45;
 export const MARKET_SIGNAL_LOOKBACK_DAYS = 180;
 export const MARKET_POPULARITY_LOOKBACK_DAYS = 90;
 export const MARKET_POPULARITY_HALF_LIFE_DAYS = 45;
+
+/**
+ * `signalCount` sums absolute decayed signal weights (want 3, like 1.5, pass 0.7,
+ * filter application 1.8). At 6, `preferenceFit` reaches full confidence, so feeds
+ * below this threshold use seeded discovery ordering instead of weak personalization.
+ */
+export const MARKET_RECOMMENDATION_TRAINED_SIGNAL_THRESHOLD = 6;
 
 const DAY_MS = 86_400_000;
 
@@ -153,7 +160,14 @@ export function buildMarketRecommendationProfile(
       for (const value of values) addCategory(feature, value, eachWeight);
     };
     addSet('sourceSlug', filters.sources);
-    addSet('make', filters.makes);
+    const selectionMakes = (filters.vehicleSelections ?? [])
+      .map((selection) => selection.make?.trim())
+      .filter((value): value is string => Boolean(value));
+    const selectionModels = (filters.vehicleSelections ?? [])
+      .map((selection) => selection.model?.trim())
+      .filter((value): value is string => Boolean(value));
+    addSet('make', [...(filters.makes ?? []), ...selectionMakes]);
+    addSet('model', selectionModels);
     addSet('engineType', filters.engineTypes);
     addSet('transmission', filters.transmissions);
     addSet('bodyStyle', filters.bodyStyles);
@@ -174,6 +188,95 @@ export function buildMarketRecommendationProfile(
   }
 
   return { categoricalScores, numericSamples, numericRanges, signalCount };
+}
+
+export function isMarketRecommendationProfileTrained(profile: MarketRecommendationProfile): boolean {
+  return Number.isFinite(profile.signalCount) &&
+    profile.signalCount >= MARKET_RECOMMENDATION_TRAINED_SIGNAL_THRESHOLD;
+}
+
+function createSeededRandom(seed: string): () => number {
+  let state = 2166136261;
+  for (let index = 0; index < seed.length; index += 1) {
+    state ^= seed.charCodeAt(index);
+    state = Math.imul(state, 16777619);
+  }
+  return () => {
+    state = (state + 0x6D2B79F5) | 0;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+function seededShuffle<T>(items: readonly T[], seed: string): T[] {
+  const result = [...items];
+  const random = createSeededRandom(seed);
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(random() * (index + 1));
+    const current = result[index];
+    result[index] = result[swapIndex];
+    result[swapIndex] = current;
+  }
+  return result;
+}
+
+/**
+ * Discovery ordering for users without enough preference signal. It is deterministic
+ * for a given feed session seed and round-robins sources so one source cannot dominate.
+ */
+export function rankRandomizedMarketCandidates(
+  candidates: RecommendationCandidate[],
+  randomSeed: string,
+): RankedCandidate[] {
+  if (candidates.length === 0) return [];
+
+  const queues = new Map<string, RecommendationCandidate[]>();
+  for (const candidate of candidates) {
+    const queue = queues.get(candidate.sourceSlug) ?? [];
+    queue.push(candidate);
+    queues.set(candidate.sourceSlug, queue);
+  }
+  const sources = seededShuffle([...queues.keys()].sort(), `${randomSeed}:sources`);
+  const shuffledQueues = new Map(
+    sources.map((source) => [
+      source,
+      seededShuffle(queues.get(source) ?? [], `${randomSeed}:source:${source}`),
+    ]),
+  );
+  const offsets = new Map<string, number>();
+  const ranked: RankedCandidate[] = [];
+
+  while (ranked.length < candidates.length) {
+    let addedThisRound = false;
+    for (const source of sources) {
+      if (ranked.length >= candidates.length) break;
+      const queue = shuffledQueues.get(source) ?? [];
+      const offset = offsets.get(source) ?? 0;
+      const candidate = queue[offset];
+      if (!candidate) continue;
+      ranked.push({ candidate, score: 0, reasons: [] });
+      offsets.set(source, offset + 1);
+      addedThisRound = true;
+    }
+    if (!addedThisRound) break;
+  }
+
+  return ranked;
+}
+
+export function rankMarketCandidatesForFeed(
+  candidates: RecommendationCandidate[],
+  profile: MarketRecommendationProfile,
+  randomSeed: string,
+  now: Date = new Date(),
+  allowExploration = true,
+): RankedCandidate[] {
+  if (!isMarketRecommendationProfileTrained(profile)) {
+    return rankRandomizedMarketCandidates(candidates, randomSeed);
+  }
+  return rankMarketCandidates(candidates, profile, now, allowExploration);
 }
 
 function clamp(value: number, min = 0, max = 1): number {
@@ -247,7 +350,7 @@ function preferenceFit(candidate: RecommendationCandidate, profile: MarketRecomm
     if (score !== null) scores.push(score);
   }
   if (!scores.length) return 0.5;
-  const confidence = clamp(profile.signalCount / 6);
+  const confidence = clamp(profile.signalCount / MARKET_RECOMMENDATION_TRAINED_SIGNAL_THRESHOLD);
   const rawFit = scores.reduce((sum, score) => sum + score, 0) / scores.length;
   return 0.5 + (rawFit - 0.5) * confidence;
 }

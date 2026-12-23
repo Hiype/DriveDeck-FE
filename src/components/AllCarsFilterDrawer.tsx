@@ -482,6 +482,7 @@ export const AllCarsFilterDrawer: React.FC<AllCarsFilterDrawerProps> = ({
                   onChangeFilters({
                     ...filters,
                     makes: e.target.value ? [e.target.value] : undefined,
+                    vehicleSelections: undefined,
                   })
                 }
                 className="w-full min-h-[40px] rounded-xl bg-[#161B24] border border-white/[0.09] px-3 text-xs text-[#F4F5F7]"
@@ -500,7 +501,11 @@ export const AllCarsFilterDrawer: React.FC<AllCarsFilterDrawerProps> = ({
                 type="text"
                 value={filters.model || ''}
                 onChange={(e) =>
-                  onChangeFilters({ ...filters, model: e.target.value || undefined })
+                  onChangeFilters({
+                    ...filters,
+                    model: e.target.value || undefined,
+                    vehicleSelections: undefined,
+                  })
                 }
                 placeholder="Any model"
                 className="w-full min-h-[40px] rounded-xl bg-[#161B24] border border-white/[0.09] px-3 text-xs text-[#F4F5F7] placeholder:text-[#6E7787]"

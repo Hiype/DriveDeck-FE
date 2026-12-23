@@ -217,11 +217,17 @@ export interface PriceHistoryPoint {
   recordedAt: string;
 }
 
+export interface MarketVehicleSelection {
+  make?: string;
+  model?: string;
+}
+
 export interface MarketFilterCriteria {
   query?: string;
   sources?: string[];
   makes?: string[];
   model?: string;
+  vehicleSelections?: MarketVehicleSelection[];
   priceMin?: number;
   priceMax?: number;
   yearMin?: number;
@@ -256,6 +262,7 @@ export interface MarketRecommendationProfile {
 export interface MarketFilterOptions {
   sources: Array<{ slug: string; displayName: string; count: number }>;
   makes: string[];
+  models: Array<{ make: string; model: string }>;
   bodyStyles: string[];
   drivetrains: string[];
   colors: string[];
